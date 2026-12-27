@@ -23,6 +23,9 @@ LOG = os.path.join(HOME, "tbhbot.log")
 ERROR_SHOT = os.path.join(HOME, "tbhbot_erro.png")  # tela do jogo na última parada
 THRESHOLD = 0.82
 
+# Deslocamentos em pixels a partir do centro do título de cada janela.
+STASH_ANVIL = (-189, 66)
+
 
 class Stop(Exception):
     """Usuário desligou o bot."""
@@ -159,6 +162,22 @@ class Game:
     def at(anchor, offset):
         return anchor[0] + offset[0], anchor[1] + offset[1]
 
+    def window(self, title, button):
+        """Centro do título da janela, abrindo pelo botão do HERO se preciso."""
+        anchor = self.until(lambda: find(self.grab(), title), 1.0)
+        # O botão abre e fecha: se a janela já estava aberta e não foi vista, o 2º clique reabre.
+        for _ in range(2):
+            if anchor:
+                return anchor
+            point = find(self.grab(), button)
+            if not point:
+                raise Abort("abra a janela HERO (tecla Tab) no jogo")
+            self.click(point, wait=1.2)
+            anchor = self.until(lambda: find(self.grab(), title))
+        if not anchor:
+            raise Abort(f"não consegui abrir a janela ({title})")
+        return anchor
+
     # 1) baús
     def open_chests(self):
         for i in range(20):  # cada balão acumula até 10 baús
@@ -177,3 +196,16 @@ class Game:
                 return
             self.chests += 1
             self.park(chest)
+
+    # 2) stash de materiais
+    def store_materials(self):
+        stash = self.window("stash_title", "btn_stash")
+        self.click(self.at(stash, STASH_ANVIL))
+        self.park(stash)
+        if not find(self.grab(), "anvil_on"):
+            raise Abort("aba de materiais (bigorna) não ficou selecionada")
+        button = find(self.grab(), "guardar")
+        if not button:
+            raise Abort("botão Guardar Tudo não encontrado")
+        self.log("Guardando materiais")
+        self.click(button, wait=1.0)
