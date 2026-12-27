@@ -55,6 +55,20 @@ def patch(img, x, y, r):
     return img[max(y - r, 0):y + r, max(x - r, 0):x + r]
 
 
+def find_chests(img):
+    """Balões de baú acima dos heróis: azul (estágio) e marrom (comum)."""
+    found = []
+    for name in ("chest_stage", "chest"):
+        model = load(name)
+        scores = cv2.matchTemplate(img, model, cv2.TM_CCOEFF_NORMED)
+        h, w = model.shape[:2]
+        for y, x in zip(*np.where(scores >= 0.85)):
+            point = (int(x) + w // 2, int(y) + h // 2)
+            if all(abs(point[0] - p) > w or abs(point[1] - q) > h for p, q in found):
+                found.append(point)
+    return found
+
+
 class Game:
     def __init__(self, stop_event, log):
         self.stop = stop_event
@@ -144,3 +158,22 @@ class Game:
     @staticmethod
     def at(anchor, offset):
         return anchor[0] + offset[0], anchor[1] + offset[1]
+
+    # 1) baús
+    def open_chests(self):
+        for i in range(20):  # cada balão acumula até 10 baús
+            chests = find_chests(self.grab())
+            if not chests:
+                return
+            self.log("Abrindo baú")
+            chest = chests[i % len(chests)]  # alterna: um balão travado não impede o outro
+            try:
+                self.click(chest, right=True, wait=0.8)
+            except Abort as error:
+                if "mouse" in str(error):
+                    raise
+                # O balão muda de lugar quando sobra só um: baú nunca derruba o ciclo.
+                self.log(f"Baú pulado: {error}")
+                return
+            self.chests += 1
+            self.park(chest)
