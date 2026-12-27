@@ -418,3 +418,262 @@ class Game:
                 raise Abort("não consegui retirar o item (inventário cheio?)")
             self.fusions += 1
             self.log(f"Fundido: 9 {grade}")
+
+    def cycle(self, top, dry_run):
+        """Deixa o jogo na frente das outras janelas só enquanto trabalha."""
+        hwnd = win32gui.FindWindow(None, GAME_TITLE)
+        if not hwnd:
+            raise Abort("jogo não está aberto")
+        was_on_top = win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE) & win32con.WS_EX_TOPMOST
+        keep = win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_NOACTIVATE
+        win32gui.SetWindowPos(hwnd, win32con.HWND_TOPMOST, 0, 0, 0, 0, keep)
+        try:
+            self.sleep(0.5)
+            self.open_chests()
+            self.store_materials()
+            self.synthesize(self.prepare_cube(), top, dry_run)
+        finally:
+            if not was_on_top:
+                win32gui.SetWindowPos(hwnd, win32con.HWND_NOTOPMOST, 0, 0, 0, 0, keep)
+
+
+def save_error_shot(game):
+    try:
+        cv2.imencode(".png", game.grab())[1].tofile(ERROR_SHOT)
+    except Exception:  # a foto é só diagnóstico: nunca derruba o bot
+        pass
+
+
+BG, CARD, LINE, TEXT, MUTED = "#14161c", "#1d2029", "#2c3040", "#e8e9ee", "#8b90a3"
+GOLD, GREEN, RED = "#f5b942", "#2fa66a", "#d1495b"
+GRADE_COLORS = ["#8d929e", "#3f9e4d", "#3b7dd8", "#d9822b", "#c0392b"]
+FONT = "Segoe UI"
+
+
+class App:
+    def __init__(self, root):
+        self.root = root
+        self.stop = threading.Event()
+        self.worker = None
+        self.game = None
+        self.next_run = None
+        self.asking = False
+        self.top = 2  # Raro
+        self.k = root.winfo_fpixels("1i") / 96  # escala do monitor
+        root.title("TBH Bot")
+        root.configure(bg=BG)
+        root.resizable(False, False)
+        root.attributes("-topmost", True)
+        body = tk.Frame(root, bg=BG, padx=self.px(16), pady=self.px(12))
+        body.pack()
+
+        header = tk.Frame(body, bg=BG)
+        header.pack(fill="x")
+        tk.Label(header, text="TBH Bot", bg=BG, fg=GOLD, font=(FONT, 18, "bold")).pack(side="left")
+        self.status = tk.Label(header, bg=CARD, fg=MUTED, font=(FONT, 10, "bold"), padx=self.px(10), pady=self.px(4))
+        self.status.pack(side="right")
+
+        card = self.card(body, "REPETIR A CADA")
+        row = tk.Frame(card, bg=CARD)
+        row.pack(fill="x")
+        self.minutes = tk.StringVar(value="10")
+        self.locked = []  # controles travados enquanto o bot roda
+        self.chip(row, "−", lambda: self.step(-5)).pack(side="left")
+        self.entry = tk.Entry(row, textvariable=self.minutes, width=5, justify="center", relief="flat", bg=BG, fg=TEXT,
+                              insertbackground=TEXT, disabledbackground=BG, disabledforeground=MUTED, font=(FONT, 16, "bold"))
+        self.entry.pack(side="left", padx=self.px(6), ipady=self.px(2))
+        self.chip(row, "+", lambda: self.step(5)).pack(side="left")
+        tk.Label(row, text="min", bg=CARD, fg=MUTED, font=(FONT, 10)).pack(side="left", padx=self.px(8))
+        for value in (60, 40, 20, 10):
+            self.chip(row, str(value), lambda v=value: self.set_minutes(v)).pack(side="right", padx=(self.px(4), 0))
+
+        card = self.card(body, "FUNDIR ATÉ A RARIDADE")
+        row = tk.Frame(card, bg=CARD)
+        row.pack(fill="x")
+        self.grade_chips = []
+        for i, name in enumerate(GRADES):
+            chip = self.chip(row, name, lambda i=i: self.choose(i))
+            chip.pack(side="left", expand=True, fill="x", padx=self.px(2))
+            self.grade_chips.append(chip)
+        self.hint = tk.Label(card, bg=CARD, fg=MUTED, font=(FONT, 9), anchor="w")
+        self.hint.pack(fill="x", pady=(self.px(6), 0))
+
+        self.dry = tk.BooleanVar(value=False)
+        check = tk.Checkbutton(body, text="Simular (não funde nada)", variable=self.dry, bg=BG, fg=TEXT, selectcolor=CARD,
+                               activebackground=BG, activeforeground=TEXT, font=(FONT, 10), bd=0, highlightthickness=0)
+        check.pack(anchor="w", pady=(self.px(10), 0))
+        self.locked.append(check)
+
+        self.button = tk.Button(body, command=self.toggle, relief="flat", bd=0, fg="white", activeforeground="white",
+                                font=(FONT, 14, "bold"), cursor="hand2", pady=self.px(6))
+        self.button.pack(fill="x", pady=self.px(10))
+
+        row = tk.Frame(body, bg=BG)
+        row.pack(fill="x")
+        self.chest_count = self.stat(row, "baús abertos", 0)
+        self.fusion_count = self.stat(row, "fusões feitas", 1)
+
+        self.text = tk.Text(body, width=54, height=9, state="disabled", font=("Consolas", 9), bg=CARD, fg=TEXT,
+                            relief="flat", padx=self.px(8), pady=self.px(6), wrap="word")
+        self.text.pack(fill="x", pady=(self.px(10), self.px(6)))
+        for tag, color in (("bad", RED), ("good", GREEN)):
+            self.text.tag_configure(tag, foreground=color)
+        tk.Label(body, text="ESC liga e desliga, mesmo com outro programa em foco.", bg=BG, fg=MUTED,
+                 font=(FONT, 9)).pack()
+        self.choose(self.top)
+        self.esc_down = False
+        self.poll_esc()
+        self.tick()
+
+    # peças visuais
+    def px(self, value):
+        return round(value * self.k)
+
+    def card(self, parent, title):
+        card = tk.Frame(parent, bg=CARD, padx=self.px(12), pady=self.px(10), highlightbackground=LINE, highlightthickness=1)
+        card.pack(fill="x", pady=(self.px(10), 0))
+        tk.Label(card, text=title, bg=CARD, fg=MUTED, font=(FONT, 9, "bold")).pack(anchor="w", pady=(0, self.px(6)))
+        return card
+
+    def chip(self, parent, text, command):
+        chip = tk.Button(parent, text=text, command=command, relief="flat", bd=0, bg=LINE, fg=TEXT, cursor="hand2",
+                         activebackground=GOLD, activeforeground=BG, disabledforeground=MUTED,
+                         font=(FONT, 10, "bold"), padx=self.px(8), pady=self.px(3))
+        self.locked.append(chip)
+        return chip
+
+    def stat(self, parent, label, column):
+        box = tk.Frame(parent, bg=CARD, pady=self.px(6))
+        box.grid(row=0, column=column, sticky="ew", padx=(0, self.px(5)) if column == 0 else (self.px(5), 0))
+        parent.columnconfigure(column, weight=1, uniform="stat")
+        value = tk.Label(box, text="0", bg=CARD, fg=TEXT, font=(FONT, 16, "bold"))
+        value.pack()
+        tk.Label(box, text=label, bg=CARD, fg=MUTED, font=(FONT, 9)).pack()
+        return value
+
+    # ações
+    def set_minutes(self, value):
+        self.minutes.set(f"{value:g}")
+
+    def read_minutes(self):
+        try:
+            value = float(self.minutes.get().replace(",", "."))
+        except ValueError:
+            return None
+        return value if 0.5 <= value <= 1440 else None
+
+    def step(self, delta):
+        self.set_minutes(min(max((self.read_minutes() or 10) + delta, 1), 1440))
+
+    def choose(self, top):
+        self.top = top
+        for i, chip in enumerate(self.grade_chips):
+            chip.configure(bg=GRADE_COLORS[i] if i <= top else LINE, fg="white" if i <= top else MUTED,
+                           disabledforeground="white" if i <= top else MUTED)
+        risky = top >= 3
+        self.hint.configure(fg=GOLD if risky else MUTED,
+                            text=("Atenção: vai destruir itens " + " e ".join(GRADES[3:top + 1]) + ".") if risky
+                            else f"Funde de Comum até {GRADES[top]}. Lv80~90, sem equipamento único.")
+
+    def poll_esc(self):
+        down = bool(win32api.GetAsyncKeyState(win32con.VK_ESCAPE) & 0x8000)
+        if down and not self.esc_down and not self.asking:
+            self.toggle()
+        self.esc_down = down
+        self.root.after(30, self.poll_esc)
+
+    def tick(self):
+        """Estado, contagem regressiva e contadores."""
+        on = self.running()
+        if not on:
+            text, color = "● DESLIGADO", MUTED
+        elif self.stop.is_set():
+            text, color = "● PARANDO", RED
+        elif self.next_run:
+            left = max(int(self.next_run - time.monotonic()), 0)
+            text, color = f"● PRÓXIMO EM {left // 60:02d}:{left % 60:02d}", GOLD
+        else:
+            text, color = "● EXECUTANDO", GREEN
+        self.status.configure(text=text, fg=color)
+        self.button.configure(text="DESLIGAR  (ESC)" if on else "LIGAR  (ESC)", bg=RED if on else GREEN,
+                              activebackground=RED if on else GREEN)
+        for widget in self.locked + [self.entry]:
+            widget.configure(state="disabled" if on else "normal")
+        if self.game:
+            self.chest_count.configure(text=str(self.game.chests))
+            self.fusion_count.configure(text=str(self.game.fusions))
+        self.root.after(200, self.tick)
+
+    def log(self, message):
+        try:
+            with open(LOG, "a", encoding="utf-8") as f:
+                f.write(f"{time.strftime('%d/%m %H:%M:%S')} {message}\n")
+        except OSError:
+            pass  # sem arquivo, o registro continua na janela
+        self.root.after(0, self._write, f"{time.strftime('%H:%M:%S')} {message}\n")
+
+    def _write(self, line):
+        tag = "bad" if ("PAREI" in line or "ERRO" in line) else "good" if "Fundido" in line else ""
+        self.text.configure(state="normal")
+        self.text.insert("end", line, tag)
+        self.text.see("end")
+        self.text.configure(state="disabled")
+
+    def running(self):
+        return self.worker is not None and self.worker.is_alive()
+
+    def toggle(self):
+        if self.running():
+            if not self.stop.is_set():
+                self.stop.set()
+                self.log("Desligando")
+            return
+        minutes = self.read_minutes()
+        if minutes is None:
+            self.log("Minutos inválidos (use de 0,5 a 1440)")
+            return
+        if self.top >= 3 and not self.dry.get():
+            self.asking = True
+            yes = messagebox.askyesno(
+                "Fundir itens raros?", f"O bot vai fundir itens até {GRADES[self.top]}. Isso destrói os itens e não "
+                "tem volta.\n\nLigar mesmo assim?", icon="warning", default="no", parent=self.root)
+            self.asking = False
+            if not yes:
+                return
+        self.stop.clear()
+        self.next_run = None
+        self.game = Game(self.stop, self.log)
+        self.worker = threading.Thread(target=self.run, args=(self.game, minutes, self.top, self.dry.get()), daemon=True)
+        self.worker.start()
+
+    def run(self, game, minutes, top, dry_run):
+        try:
+            self.log("Ligado. Começo em 5 s (ESC cancela)")
+            game.sleep(5)
+            while True:
+                self.next_run = None
+                try:
+                    game.cycle(top, dry_run)
+                except Stop:
+                    raise
+                except Exception as error:  # falha: registra e tenta de novo no próximo ciclo
+                    known = isinstance(error, Abort)
+                    self.log(f"PAREI este ciclo: {error}" if known else f"ERRO: {type(error).__name__}: {error}")
+                    game.filter = None  # o filtro pode ter mudado: ajustar de novo
+                    save_error_shot(game)
+                self.log(f"Próximo ciclo em {minutes:g} min")
+                self.next_run = time.monotonic() + minutes * 60
+                game.sleep(minutes * 60)
+        except Stop:
+            self.log("Desligado")
+
+
+if __name__ == "__main__":
+    if "--check" in sys.argv:  # confere se o .exe achou e abriu todos os modelos
+        names = ("anvil_on autofill btn_cube btn_stash chest chest_stage cube_title guardar lv8090 "
+                 "set_title sintese stash_title").split()
+        sys.exit(0 if all(load(n) is not None for n in names) else 1)
+    window = tk.Tk()
+    App(window)
+    window.mainloop()
+    sys.exit(0)
