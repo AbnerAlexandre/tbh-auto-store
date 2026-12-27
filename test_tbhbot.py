@@ -1,0 +1,64 @@
+"""Confere a leitura de tela contra capturas reais do jogo (pasta dev/)."""
+import cv2
+import numpy as np
+import tbhbot as b
+
+def crop(name):  # mesma área que o bot captura: a janela do jogo, a partir do topo da tela
+    return cv2.imread(f"dev/{name}.png")[0:1296, 652:2107]
+
+main, filled, settings = crop("main"), crop("filled"), crop("settings")
+for t in ("cube_title", "stash_title", "sintese", "lv8090", "guardar", "autofill", "btn_stash", "btn_cube", "anvil_on"):
+    assert b.find(main, t), t
+assert not b.find(main, "set_title")
+panel = b.find(settings, "set_title"); assert panel
+assert [b.is_checked(settings, panel[0] + x, panel[1] + y) for x, y in b.SET_8090] == [True] * 5 + [False] * 4
+assert b.is_checked(settings, panel[0] + b.SET_EXCLUDE_UNIQUE[0], panel[1] + b.SET_EXCLUDE_UNIQUE[1])
+cube = b.find(main, "cube_title")
+at = lambda o: (cube[0] + o[0], cube[1] + o[1])
+assert [b.slot_filled(main, *at(s)) for s in b.SLOTS] == [False] * 9
+assert [b.slot_filled(filled, *at(s)) for s in b.SLOTS] == [True] * 5 + [False] * 4
+assert [b.slot_grade(filled, *at(s)) for s in b.SLOTS[:5]] == ["Comum"] * 5
+# filtro: as 32 combinações, montadas com caixas reais marcada e vazia
+boxes = [(panel[0] + x, panel[1] + y) for x, y in b.SET_8090]
+on = b.patch(settings, *boxes[0], 16).copy()
+off = b.patch(settings, panel[0] - 98 + 33 * 5, panel[1] + 418, 16).copy()
+for n in range(512):
+    img = settings.copy()
+    want = [bool(n >> i & 1) for i in range(9)]
+    for (x, y), v in zip(boxes, want):
+        img[y - 16:y + 16, x - 16:x + 16] = on if v else off
+    assert [b.is_checked(img, *p) for p in boxes] == want, want
+empty_ex = settings.copy(); x, y = panel[0] + b.SET_EXCLUDE_UNIQUE[0], panel[1] + b.SET_EXCLUDE_UNIQUE[1]
+empty_ex[y - 16:y + 16, x - 16:x + 16] = off
+assert not b.is_checked(empty_ex, x, y)
+# graus: claro, escuro coberto pelo desenho e vermelho nunca podem virar Comum
+assert b.slot_grade(main, 560, 450) is None and b.slot_grade(main, 560, 515) is None and b.slot_grade(main, 546, 668) != "Comum"
+knob = b.patch(main, *at(b.CUBE_UNIQUE_KNOB_OFF), 6).mean(); assert knob >= 110, knob
+assert len(b.find_chests(main)) == 1, b.find_chests(main)
+assert len(b.find_chests(filled)) == 1, b.find_chests(filled)
+# a trava antes de fundir tem de passar com o cubo preenchido (botão aceso)
+b.Game.check_cube(b.Game(None, print), cube, filled)
+# os dois balões juntos (imagem enviada pelo jogador): azul primeiro, marrom depois
+two = cv2.imread("dev/two_chests.webp")
+chests = b.find_chests(two)
+assert len(chests) == 2 and chests[0][0] < chests[1][0], chests
+for t in ("cube_title", "stash_title", "sintese", "lv8090", "guardar", "autofill", "btn_stash", "btn_cube", "anvil_on"):
+    assert b.find(two, t), t
+assert b.equipment_mode(main) and b.equipment_mode(filled) and b.equipment_mode(two)
+blank = main.copy(); x, y = b.find(main, "autofill"); blank[y - 14:y + 14, x - 67:x - 38] = blank[y, x - 36]
+assert not b.equipment_mode(blank)
+# cores de cada grau (medidas no filtro e no baú); acima de Imortal nunca é reconhecido
+cube_un = cv2.imread("dev/cube_uncommon.png")  # parada real: o desenho cobria os cantos
+assert [b.slot_grade(cube_un, x, y) for y in (591, 651, 711) for x in (1151, 1211, 1271)] == ["Incomum"] * 9
+cube_co = cv2.imread("dev/cube_common9.png")
+assert [b.slot_grade(cube_co, x, y) for y in (549, 609, 669) for x in (1151, 1211, 1271)] == ["Comum"] * 9
+inv = cv2.imread("dev/inventory_grades.png")
+for point, name in (((548, 822), "Imortal"), ((728, 762), "Imortal"), ((728, 822), "Incomum"), ((608, 762), "Raro")):
+    assert b.slot_grade(inv, *point) == name, (point, name, b.slot_grade(inv, *point))
+def solid(h, s_, v):
+    return cv2.cvtColor(np.full((60, 60, 3), (h, s_, v), np.uint8), cv2.COLOR_HSV2BGR)
+for hsv, name in (((0, 0, 40), "Comum"), ((50, 192, 102), "Incomum"), ((106, 195, 115), "Raro"),
+                  ((14, 247, 121), "Lendário"), ((0, 185, 105), "Imortal"), ((140, 197, 123), None),
+                  ((169, 204, 136), None), ((97, 129, 228), None), ((0, 0, 255), None), ((137, 153, 30), None)):
+    assert b.slot_grade(solid(*hsv), 30, 30) == name, (hsv, name, b.slot_grade(solid(*hsv), 30, 30))
+print("OK")
