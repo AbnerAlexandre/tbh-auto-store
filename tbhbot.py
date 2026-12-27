@@ -126,6 +126,12 @@ def find_chests(img):
     return found
 
 
+def tap(key):
+    win32api.keybd_event(key, 0, 0, 0)
+    time.sleep(0.08)
+    win32api.keybd_event(key, 0, win32con.KEYEVENTF_KEYUP, 0)
+
+
 class Game:
     def __init__(self, stop_event, log):
         self.stop = stop_event
@@ -133,6 +139,7 @@ class Game:
         self.hwnd = 0
         self.origin = (0, 0)
         self.filter = None  # graus já marcados no jogo nesta sessão
+        self.may_show = True  # pode trazer o jogo para a frente e reabrir a janela HERO
         self.chests = 0
         self.fusions = 0
 
@@ -419,22 +426,68 @@ class Game:
             self.fusions += 1
             self.log(f"Fundido: 9 {grade}")
 
+    def ensure_hero(self):
+        """Reabre a janela HERO com Tab, se o usuário permitiu."""
+        seen = lambda: find(self.grab(), "btn_cube")
+        if self.until(seen, 1.0):
+            return
+        if self.may_show:
+            for _ in range(2):  # Tab abre e fecha: o 2º desfaz um 1º que fechou
+                # O Windows só entrega o foco a quem acabou de usar o teclado.
+                # Alt fica apertado durante a troca: o outro programa não vê o toque que abre o menu.
+                win32api.keybd_event(win32con.VK_MENU, 0, 0, 0)
+                try:
+                    win32gui.SetForegroundWindow(self.hwnd)
+                except win32gui.error:
+                    pass
+                finally:
+                    win32api.keybd_event(win32con.VK_MENU, 0, win32con.KEYEVENTF_KEYUP, 0)
+                self.sleep(0.3)
+                if win32gui.GetForegroundWindow() != self.hwnd:
+                    raise Abort("não consegui dar o foco ao jogo para abrir a janela HERO")
+                self.log("Abrindo a janela HERO (Tab)")
+                tap(win32con.VK_TAB)
+                if self.until(seen):
+                    return
+        raise Abort("abra a janela HERO (tecla Tab) no jogo")
+
+    def work(self, top, dry_run):
+        """Baús, materiais e síntese; repete enquanto caírem baús durante a fusão."""
+        for _ in range(10):  # shortcut: teto de 10 voltas; o que sobrar fica para o próximo ciclo
+            before = self.fusions
+            self.open_chests()
+            self.ensure_hero()
+            self.store_materials()
+            self.synthesize(self.prepare_cube(), top, dry_run)
+            # Sem fusão nesta volta, repetir não libera espaço nem adianta nada.
+            if dry_run or self.fusions == before or not find_chests(self.grab()):
+                return
+            self.log("Caíram mais baús; repetindo")
+
     def cycle(self, top, dry_run):
-        """Deixa o jogo na frente das outras janelas só enquanto trabalha."""
+        """Se permitido, deixa o jogo na frente das outras janelas só enquanto trabalha."""
         hwnd = win32gui.FindWindow(None, GAME_TITLE)
         if not hwnd:
             raise Abort("jogo não está aberto")
+        if not self.may_show:
+            return self.work(top, dry_run)
+        previous = win32gui.GetForegroundWindow()
+        if win32gui.IsIconic(hwnd):
+            win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
         was_on_top = win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE) & win32con.WS_EX_TOPMOST
         keep = win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_NOACTIVATE
         win32gui.SetWindowPos(hwnd, win32con.HWND_TOPMOST, 0, 0, 0, 0, keep)
         try:
             self.sleep(0.5)
-            self.open_chests()
-            self.store_materials()
-            self.synthesize(self.prepare_cube(), top, dry_run)
+            self.work(top, dry_run)
         finally:
             if not was_on_top:
                 win32gui.SetWindowPos(hwnd, win32con.HWND_NOTOPMOST, 0, 0, 0, 0, keep)
+            if previous and win32gui.GetForegroundWindow() == hwnd != previous:
+                try:
+                    win32gui.SetForegroundWindow(previous)  # devolve o foco ao que você estava usando
+                except win32gui.error:
+                    pass
 
 
 def save_error_shot(game):
@@ -502,6 +555,12 @@ class App:
         check = tk.Checkbutton(body, text="Simular (não funde nada)", variable=self.dry, bg=BG, fg=TEXT, selectcolor=CARD,
                                activebackground=BG, activeforeground=TEXT, font=(FONT, 10), bd=0, highlightthickness=0)
         check.pack(anchor="w", pady=(self.px(10), 0))
+        self.locked.append(check)
+        self.show = tk.BooleanVar(value=True)
+        check = tk.Checkbutton(body, text="Abrir o jogo se estiver atrás de outra janela", variable=self.show, bg=BG,
+                               fg=TEXT, selectcolor=CARD, activebackground=BG, activeforeground=TEXT, font=(FONT, 10),
+                               bd=0, highlightthickness=0)
+        check.pack(anchor="w")
         self.locked.append(check)
 
         self.button = tk.Button(body, command=self.toggle, relief="flat", bd=0, fg="white", activeforeground="white",
@@ -643,6 +702,7 @@ class App:
         self.stop.clear()
         self.next_run = None
         self.game = Game(self.stop, self.log)
+        self.game.may_show = self.show.get()
         self.worker = threading.Thread(target=self.run, args=(self.game, minutes, self.top, self.dry.get()), daemon=True)
         self.worker.start()
 
