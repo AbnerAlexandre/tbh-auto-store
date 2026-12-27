@@ -25,6 +25,20 @@ THRESHOLD = 0.82
 
 # Deslocamentos em pixels a partir do centro do título de cada janela.
 STASH_ANVIL = (-189, 66)
+CUBE_FUNC, CUBE_FUNC_SINTESE = (-83, 64), (-61, 106)
+CUBE_LEVEL, CUBE_LEVEL_8090 = (129, 64), (126, 423)
+CUBE_AUTOFILL, CUBE_AUTOFILL_ARROW, CUBE_AUTOFILL_EQUIP = (-99, 399), (7, 399), (-75, 446)
+CUBE_CRAFT, CUBE_RETURN, CUBE_GEAR = (109, 399), (-109, 322), (11, 455)
+CUBE_UNIQUE_KNOB_OFF = (56, 456)
+SLOTS = [(dx, dy) for dy in (192, 252, 312) for dx in (-59, 1, 61)]
+MIDDLE = SLOTS[4]
+SET_TAB_EQUIP, SET_SAVE, SET_CLOSE, SET_EXCLUDE_UNIQUE = (-170, 63), (136, 577), (189, 0), (45, 517)
+SET_8090 = [(-98 + 33 * i, 418) for i in range(9)]  # Comum, Incomum, Raro e os 6 graus acima
+
+GRADES = ["Comum", "Incomum", "Raro", "Lendário", "Imortal"]
+
+
+NO_ITEMS = "Sem itens para mais sínteses; aguardo o próximo ciclo"
 
 
 class Stop(Exception):
@@ -54,8 +68,48 @@ def find(img, name):
     return x + w // 2, y + h // 2
 
 
+def equipment_mode(img):
+    """Preenchimento em Equipamento: o botão todo e, com mais rigor, o ícone da espada."""
+    point = find(img, "autofill")
+    if not point:
+        return False
+    sword = load("autofill")[:, :29]
+    return cv2.minMaxLoc(cv2.matchTemplate(img, sword, cv2.TM_CCOEFF_NORMED))[1] >= 0.90
+
+
 def patch(img, x, y, r):
     return img[max(y - r, 0):y + r, max(x - r, 0):x + r]
+
+
+def is_checked(img, x, y):
+    b, g, r = [c.astype(int) for c in cv2.split(patch(img, x, y, 13))]
+    return int(((g > r + 60) & (g > b + 40) & (g > 120)).sum()) > 25
+
+
+def slot_filled(img, x, y):
+    return float(cv2.cvtColor(patch(img, x, y, 22), cv2.COLOR_BGR2GRAY).std()) > 18
+
+
+# Fundo de cada grau: (nome, matiz mín., matiz máx., saturação mín., saturação máx., brilho mín., brilho máx.).
+# Matizes estreitos de propósito: Arcano (140) e Além (169) não casam com nenhum e param o ciclo.
+BACKGROUNDS = (("Comum", 0, 180, 0, 30, 25, 80), ("Incomum", 46, 55, 140, 255, 55, 215), ("Raro", 101, 112, 140, 255, 55, 215),
+               ("Lendário", 9, 18, 170, 255, 55, 215), ("Imortal", 0, 4, 140, 255, 55, 215))
+
+
+def slot_grade(img, x, y):
+    """Grau pela cor da borda do espaço (o desenho do item cobre os cantos). Desconhecido = None."""
+    cell = patch(img, x, y, 27)
+    if cell.shape[:2] != (54, 54):
+        return None
+    ring = np.ones((54, 54), bool)
+    ring[5:-5, 5:-5] = False
+    h, s, v = cv2.cvtColor(cell, cv2.COLOR_BGR2HSV)[ring].T.astype(int)
+    shares = []
+    for name, h0, h1, s0, s1, v0, v1 in BACKGROUNDS:
+        hue = (h >= h0) & (h <= h1) | ((name == "Imortal") & (h >= 177))
+        shares.append((float((hue & (s >= s0) & (s <= s1) & (v >= v0) & (v <= v1)).mean()), name))
+    (best, name), (second, _) = sorted(shares, reverse=True)[:2]
+    return name if best >= 0.45 and second < 0.2 else None
 
 
 def find_chests(img):
@@ -209,3 +263,158 @@ class Game:
             raise Abort("botão Guardar Tudo não encontrado")
         self.log("Guardando materiais")
         self.click(button, wait=1.0)
+
+    # 3 e 4) cubo
+    def prepare_cube(self):
+        panel = find(self.grab(), "set_title")
+        if panel:  # sobrou aberta de um ciclo interrompido: fecha sem salvar
+            self.click(self.at(panel, SET_CLOSE), wait=1.0)
+        cube = self.window("cube_title", "btn_cube")
+        self.park(cube)
+        for name, menu, entry in (("sintese", CUBE_FUNC, CUBE_FUNC_SINTESE), ("lv8090", CUBE_LEVEL, CUBE_LEVEL_8090)):
+            if not find(self.grab(), name):
+                self.click(self.at(cube, menu))
+                self.click(self.at(cube, entry))
+                self.park(cube)
+                if not find(self.grab(), name):
+                    raise Abort(f"não consegui selecionar {name} no cubo")
+        if not equipment_mode(self.grab()):
+            self.click(self.at(cube, CUBE_AUTOFILL_ARROW))
+            self.click(self.at(cube, CUBE_AUTOFILL_EQUIP))
+            self.park(cube)
+            if not equipment_mode(self.grab()):
+                raise Abort("preenchimento automático não está em Equipamento")
+        img = self.grab()
+        knob = patch(img, *self.at(cube, CUBE_UNIQUE_KNOB_OFF), 6)
+        if knob.mean() < 110:
+            raise Abort('desligue a opção "Único" do cubo')
+        if any(slot_filled(img, *self.at(cube, s)) for s in SLOTS):  # sobra de ciclo interrompido
+            self.click(self.at(cube, CUBE_RETURN))  # devolve ao inventário, não destrói
+            if self.filled(cube)[1]:
+                raise Abort("o cubo já tem itens; esvazie antes de ligar o bot")
+        return cube
+
+    def open_settings(self, cube):
+        self.click(self.at(cube, CUBE_GEAR), wait=1.0)
+        panel = self.until(lambda: find(self.grab(), "set_title"))
+        if not panel:
+            raise Abort("janela de preenchimento automático não abriu")
+        self.click(self.at(panel, SET_TAB_EQUIP))
+        self.park(panel)
+        return panel
+
+    def read_settings(self, panel):
+        """Só aceita a leitura quando duas seguidas concordam."""
+        previous = None
+        for _ in range(10):
+            img = self.grab()
+            current = ([is_checked(img, *self.at(panel, o)) for o in SET_8090],
+                       is_checked(img, *self.at(panel, SET_EXCLUDE_UNIQUE)))
+            if find(img, "set_title") and current == previous:
+                return current
+            previous = current
+            self.sleep(0.3)
+        raise Abort("a janela do filtro não parou de mudar")
+
+    def close_settings(self, panel):
+        if find(self.grab(), "set_title"):
+            self.click(self.at(panel, SET_CLOSE), wait=1.0)
+        if not self.until(lambda: find(self.grab(), "cube_title")):
+            raise Abort("o cubo não voltou depois de fechar o filtro")
+
+    def set_grades(self, cube, wanted):
+        """Marca no 80~90 exatamente os graus pedidos, salva e confere reabrindo."""
+        panel = self.open_settings(cube)
+        before, exclude = self.read_settings(panel)
+        for offset, now, goal in zip(SET_8090, before, wanted):
+            if now != goal:
+                self.click(self.at(panel, offset), wait=0.4)
+        if not exclude:
+            self.click(self.at(panel, SET_EXCLUDE_UNIQUE), wait=0.4)
+        self.park(panel)
+        if not self.until(lambda: self.read_settings(panel) == (list(wanted), True)):
+            raise Abort("não consegui ajustar os graus do preenchimento")
+        self.click(self.at(panel, SET_SAVE), wait=1.0)
+        self.close_settings(panel)
+        panel = self.open_settings(cube)
+        if not self.until(lambda: self.read_settings(panel) == (list(wanted), True)):
+            raise Abort("o filtro não foi salvo: nada será fundido")
+        self.close_settings(panel)
+
+    def check_cube(self, cube, img):
+        """Repete as travas na mesma imagem usada para decidir a fusão."""
+        if (find(img, "cube_title") != cube
+                or not all(find(img, n) for n in ("sintese", "lv8090"))
+                or not equipment_mode(img)
+                or patch(img, *self.at(cube, CUBE_UNIQUE_KNOB_OFF), 6).mean() < 110):
+            raise Abort("o cubo mudou durante o ciclo: nada foi fundido")
+
+    def left_8090(self, cube, img):
+        """Sem 9 itens de nenhum grau marcado no Lv80~90, o jogo troca o nível e preenche com outros."""
+        return find(img, "cube_title") == cube and not find(img, "lv8090")
+
+    def filled(self, cube):
+        self.park(cube)
+        img = self.grab()
+        points = [self.at(cube, s) for s in SLOTS]
+        return img, [p for p in points if slot_filled(img, *p)]
+
+    def set_filter(self, cube, wanted):
+        """Só mexe no filtro do jogo quando ele precisa mudar."""
+        if wanted == self.filter:
+            # Só olha, sem clicar em caixas: "Excluir equipamento único" não dá para conferir pela cor no cubo.
+            panel = self.open_settings(cube)
+            same = self.read_settings(panel) == (wanted, True)
+            self.close_settings(panel)
+            if same:
+                return
+        self.log("Ajustando o filtro: " + ", ".join(g for g, on in zip(GRADES, wanted) if on))
+        self.filter = None
+        self.set_grades(cube, wanted)
+        self.filter = list(wanted)
+
+    def synthesize(self, cube, top, dry_run):
+        """Funde em sequência tudo o que o filtro (Comum até o grau `top`) entregar."""
+        wanted = [i <= top for i in range(9)]
+        self.set_filter(cube, wanted)
+        for _ in range(500):
+            self.click(self.at(cube, CUBE_AUTOFILL), wait=1.0)
+            img, full = self.filled(cube)
+            if not full:
+                self.log(NO_ITEMS)
+                return
+            if self.left_8090(cube, img):
+                self.click(self.at(cube, CUBE_RETURN))
+                self.log(NO_ITEMS)
+                return
+            grades = {slot_grade(img, *p) for p in full}
+            allowed = {g for g, on in zip(GRADES, wanted) if on}
+            known = len(grades) == 1 and grades <= allowed
+            if len(full) < 9:  # incompleto nunca é produzido: não é erro
+                self.click(self.at(cube, CUBE_RETURN))
+                index = GRADES.index(next(iter(grades))) if known else 8
+                if not any(wanted[index + 1:]):
+                    self.log(NO_ITEMS)
+                    return
+                # A sobra deste grau trava o preenchimento nos graus acima: tira só ele.
+                self.log(f"Sobraram {len(full)} {GRADES[index]}; passando ao grau seguinte")
+                wanted = [on and i != index for i, on in enumerate(wanted)]
+                self.set_filter(cube, wanted)
+                continue
+            if not known:
+                self.click(self.at(cube, CUBE_RETURN))
+                raise Abort("item fora da raridade permitida no cubo: nada foi fundido")
+            grade = grades.pop()
+            self.check_cube(cube, img)
+            if dry_run:
+                self.log(f"Simulação: fundiria 9 itens {grade}")
+                self.click(self.at(cube, CUBE_RETURN))
+                return
+            self.click(self.at(cube, CUBE_CRAFT), wait=3.0)
+            if not self.until(lambda: self.filled(cube)[1] == [self.at(cube, MIDDLE)], 6):
+                raise Abort("resultado da síntese não apareceu só no meio do cubo")
+            self.click(self.at(cube, MIDDLE), right=True, wait=1.0)
+            if not self.until(lambda: not self.filled(cube)[1]):
+                raise Abort("não consegui retirar o item (inventário cheio?)")
+            self.fusions += 1
+            self.log(f"Fundido: 9 {grade}")
