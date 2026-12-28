@@ -123,6 +123,19 @@ try:
 except b.Abort:
     assert not clicks, clicks
 
+# materiais e síntese são opcionais; baús sempre
+for materials, synthesis, want in ((False, True, ["baus", "cubo"]), (True, False, ["baus", "mat"]), (False, False, ["baus"])):
+    g = b.Game(threading.Event(), lambda m: None)
+    done = []
+    g.materials, g.synthesis = materials, synthesis
+    g.open_chests, g.ensure_hero = lambda: done.append("baus"), lambda: None
+    g.store_materials = lambda: done.append("mat")
+    g.prepare_cube, g.synthesize = lambda: None, lambda *a: done.append("cubo")
+    b.find_chests = lambda img: []
+    g.grab = lambda: None
+    g.work(2, False)
+    assert done == want, (materials, synthesis, done)
+
 # sem permissão não aperta Tab; com permissão aperta até a HERO aparecer
 g = b.Game(threading.Event(), lambda m: None)
 g.sleep, g.grab, g.hwnd = lambda s: None, lambda: None, 7

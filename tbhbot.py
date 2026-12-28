@@ -153,6 +153,8 @@ class Game:
         self.filter = None  # graus já marcados no jogo nesta sessão
         self.may_show = True  # pode trazer o jogo para a frente e reabrir a janela HERO
         self.level = 8  # índice em LEVELS
+        self.materials = True  # aba de materiais da stash é DLC paga
+        self.synthesis = True
         self.chests = 0
         self.fusions = 0
 
@@ -488,9 +490,12 @@ class Game:
         for _ in range(10):  # shortcut: teto de 10 voltas; o que sobrar fica para o próximo ciclo
             before = self.fusions
             self.open_chests()
-            self.ensure_hero()
-            self.store_materials()
-            self.synthesize(self.prepare_cube(), top, dry_run)
+            if self.materials or self.synthesis:
+                self.ensure_hero()
+            if self.materials:
+                self.store_materials()
+            if self.synthesis:
+                self.synthesize(self.prepare_cube(), top, dry_run)
             # Sem fusão nesta volta, repetir não libera espaço nem adianta nada.
             if dry_run or self.fusions == before or not find_chests(self.grab()):
                 return
@@ -599,6 +604,12 @@ class App:
                                activebackground=BG, activeforeground=TEXT, font=(FONT, 10), bd=0, highlightthickness=0)
         check.pack(anchor="w", pady=(self.px(10), 0))
         self.locked.append(check)
+        self.materials, self.synthesis = tk.BooleanVar(value=True), tk.BooleanVar(value=True)
+        for text, var in (("Guardar materiais (aba da DLC)", self.materials), ("Fazer a síntese", self.synthesis)):
+            check = tk.Checkbutton(body, text=text, variable=var, bg=BG, fg=TEXT, selectcolor=CARD, activebackground=BG,
+                                   activeforeground=TEXT, font=(FONT, 10), bd=0, highlightthickness=0)
+            check.pack(anchor="w")
+            self.locked.append(check)
         self.show = tk.BooleanVar(value=True)
         check = tk.Checkbutton(body, text="Abrir o jogo se estiver atrás de outra janela", variable=self.show, bg=BG,
                                fg=TEXT, selectcolor=CARD, activebackground=BG, activeforeground=TEXT, font=(FONT, 10),
@@ -744,7 +755,7 @@ class App:
             self.log("Minutos inválidos (use de 0,5 a 1440)")
             return
         top = min(self.top, 3) if self.level == 0 else self.top
-        if top >= 3 and not self.dry.get():
+        if top >= 3 and self.synthesis.get() and not self.dry.get():
             self.asking = True
             yes = messagebox.askyesno(
                 "Fundir itens raros?", f"O bot vai fundir itens Lv{LEVELS[self.level]} até {GRADES[top]}. Isso destrói os itens e não "
@@ -757,6 +768,7 @@ class App:
         self.game = Game(self.stop, self.log)
         self.game.may_show = self.show.get()
         self.game.level = self.level
+        self.game.materials, self.game.synthesis = self.materials.get(), self.synthesis.get()
         self.worker = threading.Thread(target=self.run, args=(self.game, minutes, self.top, self.dry.get()), daemon=True)
         self.worker.start()
 
