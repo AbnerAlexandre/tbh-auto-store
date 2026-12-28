@@ -57,7 +57,9 @@ def classify(lines, cursor):
     if not found:
         return ("unknown",)
     gx, gy, grade, english = found
-    titles = [(y, text) for x, y, text in lines if abs(x - gx) < 200 and gy - 110 < y < gy - 10]
+    # O balão equipado, ao lado, tem números na mesma altura: título tem letras e é a linha mais baixa.
+    titles = [(y, text) for x, y, text in lines
+              if abs(x - gx) < 200 and gy - 110 < y < gy - 10 and any(c.isalpha() for c in text)]
     words = norm(max(titles)[1]).split() if titles else []
     if len(words) > 1 and words[0] in ("grande", "grandes"):
         words = words[1:]

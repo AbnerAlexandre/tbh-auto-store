@@ -161,4 +161,14 @@ if os.path.exists(b.CONFIG):
     os.remove(b.CONFIG)
 hero = cv2.imread("dev/stash_tabs.png")
 assert b.inventory_shown(hero, b.find(hero, "btn_stash"))
+# inventário todo ocupado (parada real): as linhas saem dos vãos, não dos espaços vazios
+full = cv2.imread("dev/inventory_full.png")
+cells = b.inventory_cells(full, b.find(full, "btn_stash"))
+assert len(cells) >= 14 and all(b.slot_filled(full, *p) for p in cells[:14]), cells
+# os dois primeiros têm os quadrados de decoração na borda: podem sair como desconhecidos (aí o balão é lido)
+assert [b.slot_grade(full, *p) for p in cells[9:14]] == ["Raro"] * 5
+assert all(b.slot_grade(full, *p) in (None, "Lendário") for p in cells[7:9])
+# número do balão equipado logo abaixo do título (parada real) não vira título
+assert gear.classify([(310, 404, "2,10"), (529, 398, "Arco Eterno"), (508, 440, "Grau Lendário")], (727, 615)) == ("equip", 0, 3)
+assert gear.classify([(728, 376, "Explorador"), (744, 422, "Virote Dimensional"), (707, 465, "Grau Raro")], (547, 735)) == ("equip", 1, 2)
 print("OK")

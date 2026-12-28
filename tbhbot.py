@@ -153,11 +153,14 @@ def inventory_cells(img, anchor):
     area = img[top:bottom, anchor[0] + INV_COLUMNS[0] - 27:anchor[0] + INV_COLUMNS[-1] + 28]
     if area.shape[0] != INV_BOTTOM - INV_TOP:
         return []
-    dark = np.nonzero(np.median(cv2.cvtColor(area, cv2.COLOR_BGR2GRAY), axis=1) < 10)[0]  # vãos entre as linhas
-    if not dark.size:
+    # Vão entre linhas: faixa lisa, cinza médio, de 6 px. Vale com os espaços vazios ou todos ocupados.
+    gray = cv2.cvtColor(area, cv2.COLOR_BGR2GRAY).astype(float)
+    middle = np.median(gray, axis=1)
+    gaps = np.nonzero((middle >= 36) & (middle <= 58) & (gray.std(axis=1) < 12))[0]
+    runs = [r for r in np.split(gaps, np.nonzero(np.diff(gaps) > 1)[0] + 1) if len(r) >= 5]  # cortado na borda engana
+    if not runs:
         return []
-    runs = np.split(dark, np.nonzero(np.diff(dark) > 1)[0] + 1)
-    phase = int(round(float(np.median([(run.mean() + 24) % 60 for run in runs]))))
+    phase = int(round(float(np.median([(run.mean() + 29) % 60 for run in runs])))) % 60
     rows = [top + y for y in range(phase, INV_BOTTOM - INV_TOP, 60) if 26 <= y <= INV_BOTTOM - INV_TOP - 26]
     return [(anchor[0] + x, y) for y in rows for x in INV_COLUMNS]
 
