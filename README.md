@@ -26,7 +26,7 @@ No _Task Bar Hero_ os baús caem o tempo todo, o inventário enche e a síntese 
 
 <img src="docs/baus.png" alt="Balões de baú de estágio e baú comum" width="260">
 
-Clica com o botão direito nos balões de baú, o azul (de estágio) e o marrom (comum). Se caírem mais baús durante a síntese, ele volta para abrir.
+Clica com o botão direito nos balões de baú, de estágio e comum, inclusive os **baús da peste**. Se caírem mais baús durante a síntese, ele volta para abrir.
 
 ### Guarda os materiais
 

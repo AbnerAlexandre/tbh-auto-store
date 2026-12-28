@@ -28,7 +28,7 @@ The bot's window and the game screenshots are in Portuguese.
 
 <img src="docs/baus.png" alt="Stage chest and common chest balloons" width="260">
 
-Right-clicks the chest balloons, blue (stage) and brown (common). If more chests drop during synthesis, it goes back to open them.
+Right-clicks the chest balloons, stage and common, including the **plague chests**. If more chests drop during synthesis, it goes back to open them.
 
 ### Stores materials
 

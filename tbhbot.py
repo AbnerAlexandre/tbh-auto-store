@@ -113,9 +113,9 @@ def slot_grade(img, x, y):
 
 
 def find_chests(img):
-    """Balões de baú acima dos heróis: azul (estágio) e marrom (comum)."""
+    """Balões de baú acima dos heróis: estágio e comum, normais e da peste."""
     found = []
-    for name in ("chest_stage", "chest"):
+    for name in ("chest_stage", "chest", "chest_stage_plague", "chest_plague"):
         model = load(name)
         scores = cv2.matchTemplate(img, model, cv2.TM_CCOEFF_NORMED)
         h, w = model.shape[:2]
@@ -241,7 +241,7 @@ class Game:
 
     # 1) baús
     def open_chests(self):
-        for i in range(20):  # cada balão acumula até 10 baús
+        for i in range(40):  # quatro balões com até 10 baús cada
             chests = find_chests(self.grab())
             if not chests:
                 return
@@ -730,7 +730,7 @@ class App:
 
 if __name__ == "__main__":
     if "--check" in sys.argv:  # confere se o .exe achou e abriu todos os modelos
-        names = ("anvil_on autofill btn_cube btn_stash chest chest_stage cube_title guardar lv8090 "
+        names = ("anvil_on autofill btn_cube btn_stash chest chest_plague chest_stage chest_stage_plague cube_title guardar lv8090 "
                  "set_title sintese stash_title").split()
         sys.exit(0 if all(load(n) is not None for n in names) else 1)
     window = tk.Tk()

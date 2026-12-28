@@ -61,4 +61,7 @@ for hsv, name in (((0, 0, 40), "Comum"), ((50, 192, 102), "Incomum"), ((106, 195
                   ((14, 247, 121), "Lendário"), ((0, 185, 105), "Imortal"), ((140, 197, 123), None),
                   ((169, 204, 136), None), ((97, 129, 228), None), ((0, 0, 255), None), ((137, 153, 30), None)):
     assert b.slot_grade(solid(*hsv), 30, 30) == name, (hsv, name, b.slot_grade(solid(*hsv), 30, 30))
+# baús da peste: os quatro balões juntos, sem repetir nenhum
+plague = b.find_chests(cv2.imread("dev/plague_chests.png"))
+assert sorted(x // 96 for x, _ in plague) == [0, 1, 2, 3], plague
 print("OK")
