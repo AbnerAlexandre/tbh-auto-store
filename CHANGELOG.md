@@ -2,13 +2,14 @@
 
 Versões no formato [SemVer](https://semver.org/lang/pt-BR/). Cada uma tem uma tag e uma release com o executável.
 
-## 1.2.0 - ainda não publicado
+## 1.2.0 - 2026-12-28
 
 - A síntese não desmarca mais graus do filtro: um preenchimento com menos de 9 itens encerra.
 - Se o cubo estiver em Contínuo, o bot volta para Único.
 - Ordena o inventário antes de guardar e pula, pela cor, o que nenhum baú quer.
 - Corrige a parada "não consegui ler o inventário" quando todos os espaços à vista estão ocupados.
-- Corrige itens não lidos quando o balão do item equipado abre ao lado.\n- Não depende do idioma para achar botões; lê o balão em português ou inglês.
+- Corrige itens não lidos quando o balão do item equipado abre ao lado.
+- Não depende do idioma para achar botões; lê o balão em português ou inglês.
 
 ## 1.1.0 - 2026-12-28
 
