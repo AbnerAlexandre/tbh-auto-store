@@ -95,4 +95,26 @@ for name in ("inventory_top", "inventory_scrolled"):
     assert len(cells) in (14, 21) and len({y for _, y in cells}) == len(cells) // 7, (name, cells)
 assert [y for _, y in b.inventory_cells(cv2.imread("dev/inventory_top.png"), (543, 934))[::7]] == [681, 741, 801]
 assert [p for p in b.inventory_cells(cv2.imread("dev/inventory_end.png"), (543, 934)) if b.is_plus(cv2.imread("dev/inventory_end.png"), *p)]
+# configurações: voltam como foram salvas; arquivo estragado ou valor absurdo cai no padrão
+import json, os, tkinter as tk
+b.CONFIG = "dev/test_config.json"
+if os.path.exists(b.CONFIG):
+    os.remove(b.CONFIG)
+root = tk.Tk(); root.withdraw()
+app = b.App(root)
+app.minutes.set("25"); app.choose(3); app.choose_level(5); app.materials.set(False); app.gear.set(True)
+app.pick("editing", 2); app.flip(0, 1); app.flip(1, 7); app.count_tabs(-3)
+root.destroy()
+root = tk.Tk(); root.withdraw()
+again = b.App(root)
+assert (again.minutes.get(), again.top, again.level, again.gear_count) == ("25", 3, 5, 4)
+assert not again.materials.get() and again.gear.get() and again.active_rules() == {2: ({1}, {7})}
+root.destroy()
+for text in ("{quebrado", "[1]", json.dumps({"top": 99, "level": True, "gear": "sim", "minutes": 5,
+                                              "rules": {"9": [[0], [0]], "1": [[50], []], "2": "x"}})):
+    with open(b.CONFIG, "w", encoding="utf-8") as f:
+        f.write(text)
+    s = b.load_settings(b.CONFIG)
+    assert (s["top"], s["level"], s["gear"], s["minutes"], s["rules"]) == (2, 8, False, "10", {}), s
+os.remove(b.CONFIG)
 print("OK")

@@ -5,3 +5,4 @@ dev/
 __pycache__/
 *.spec
 *.log
+tbhbot_config.json*

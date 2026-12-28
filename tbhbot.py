@@ -1,5 +1,6 @@
 """Bot do TBH: abre baús, guarda materiais e sintetiza equipamento do nível escolhido até a raridade escolhida."""
 import ctypes
+import json
 import os
 import sys
 import threading
@@ -23,6 +24,7 @@ GAME_TITLE = "TaskBarHero"
 HOME = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__))
 LOG = os.path.join(HOME, "tbhbot.log")
 ERROR_SHOT = os.path.join(HOME, "tbhbot_erro.png")  # tela do jogo na última parada
+CONFIG = os.path.join(HOME, "tbhbot_config.json")  # escolhas da janela
 THRESHOLD = 0.82
 
 # Deslocamentos em pixels a partir do centro do título de cada janela.
@@ -784,6 +786,39 @@ RARITY_COLORS = GRADE_COLORS + ["#8e44ad", "#c2185b", "#3aa6c4", "#b8962e", "#4b
 FONT = "Segoe UI"
 
 
+def load_settings(path):
+    """Escolhas da última vez. O que faltar ou não fizer sentido no arquivo fica no padrão."""
+    settings = {"minutes": "10", "top": 2, "level": 8, "materials": True, "synthesis": True, "gear": False,
+                "gear_count": 7, "gear_first": True, "dry": False, "show": True, "rules": {}}
+    try:
+        with open(path, encoding="utf-8") as f:
+            saved = json.load(f)
+    except (OSError, ValueError):
+        return settings
+    if not isinstance(saved, dict):
+        return settings
+
+    def whole(value, low, high):
+        return type(value) is int and low <= value <= high
+
+    for key, default in settings.items():
+        if isinstance(default, bool) and isinstance(saved.get(key), bool):
+            settings[key] = saved[key]
+    for key, low, high in (("top", 0, len(GRADES) - 1), ("level", 0, len(LEVELS) - 1), ("gear_count", 1, 7)):
+        if whole(saved.get(key), low, high):
+            settings[key] = saved[key]
+    if isinstance(saved.get("minutes"), str) and len(saved["minutes"]) <= 8:
+        settings["minutes"] = saved["minutes"]
+    rules = saved.get("rules")
+    for number, rule in (rules.items() if isinstance(rules, dict) else ()):
+        limits = (len(gear.TYPES), len(gear.ALL_GRADES))
+        if (number in map(str, range(1, 8)) and isinstance(rule, list) and len(rule) == 2
+                and all(isinstance(group, list) and all(whole(i, 0, limit - 1) for i in group)
+                        for group, limit in zip(rule, limits))):
+            settings["rules"][int(number)] = (set(rule[0]), set(rule[1]))
+    return settings
+
+
 class App:
     def __init__(self, root):
         self.root = root
@@ -792,8 +827,6 @@ class App:
         self.game = None
         self.next_run = None
         self.asking = False
-        self.top = 2  # Raro
-        self.level = 8  # Lv80~90
         self.k = root.winfo_fpixels("1i") / 96  # escala do monitor
         root.title("TBH Bot")
         root.configure(bg=BG)
@@ -801,15 +834,17 @@ class App:
         root.attributes("-topmost", True)
         self.locked = []  # controles travados enquanto o bot roda
         self.sections = []  # (variável, botão, cartão, título, corpo)
-        self.minutes = tk.StringVar(value="10")
-        self.materials = tk.BooleanVar(value=True)
-        self.synthesis = tk.BooleanVar(value=True)
-        self.gear = tk.BooleanVar(value=False)
-        self.gear_count, self.editing = 7, 1
-        self.rules = {n: (set(), set()) for n in range(1, 8)}
-        self.gear_first = True
-        self.dry = tk.BooleanVar(value=False)
-        self.show = tk.BooleanVar(value=True)
+        saved = load_settings(CONFIG)
+        self.top, self.level = saved["top"], saved["level"]
+        self.minutes = tk.StringVar(value=saved["minutes"])
+        self.materials = tk.BooleanVar(value=saved["materials"])
+        self.synthesis = tk.BooleanVar(value=saved["synthesis"])
+        self.gear = tk.BooleanVar(value=saved["gear"])
+        self.gear_count, self.editing = saved["gear_count"], 1
+        self.rules = {n: saved["rules"].get(n, (set(), set())) for n in range(1, 8)}
+        self.gear_first = saved["gear_first"]
+        self.dry = tk.BooleanVar(value=saved["dry"])
+        self.show = tk.BooleanVar(value=saved["show"])
         body = tk.Frame(root, bg=BG, padx=self.px(16), pady=self.px(12))
         body.pack()
 
@@ -843,6 +878,7 @@ class App:
                  font=(FONT, 9)).pack()
         self.open_tab("Início")
         self.refresh()
+        self.minutes.trace_add("write", lambda *_: self.save())
         self.esc_down = False
         self.poll_esc()
         self.tick()
@@ -1035,6 +1071,20 @@ class App:
         self.editing = min(self.editing, self.gear_count)
         self.refresh()
 
+    def save(self):
+        """Grava as escolhas a cada mudança: fechar o programa de qualquer jeito não perde nada."""
+        settings = {"minutes": self.minutes.get(), "top": self.top, "level": self.level,
+                    "materials": self.materials.get(), "synthesis": self.synthesis.get(), "gear": self.gear.get(),
+                    "gear_count": self.gear_count, "gear_first": self.gear_first, "dry": self.dry.get(),
+                    "show": self.show.get(),
+                    "rules": {n: [sorted(t), sorted(g)] for n, (t, g) in self.rules.items() if t or g}}
+        try:
+            with open(CONFIG + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(settings, f, indent=1)
+            os.replace(CONFIG + ".tmp", CONFIG)  # nunca deixa o arquivo pela metade
+        except OSError:
+            pass  # pasta sem permissão de escrita: vale só para esta vez
+
     def fuse_top(self):
         return min(self.top, 3) if self.level == 0 else self.top  # Lv1~10 não tem Imortal
 
@@ -1083,6 +1133,7 @@ class App:
                                  else "Funde primeiro: item marcado dentro da raridade da síntese pode ser destruído.",
                                  fg=MUTED if self.gear_first else GOLD)
         self.refresh_summary()
+        self.save()
 
     def refresh_summary(self):
         synthesis, storing = self.synthesis.get(), self.gear.get()
