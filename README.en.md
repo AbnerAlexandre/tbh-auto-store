@@ -6,7 +6,7 @@
 
 [Português](README.md) · [English](README.en.md)
 
-<img src="docs/janela.png" alt="TBH Bot window" width="640">
+<img src="docs/janela.png" alt="TBH Bot Start tab" width="300"> <img src="docs/janela_funcoes.png" alt="Functions tab" width="300"> <img src="docs/janela_baus.png" alt="Item stashes tab" width="300">
 
 ![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6)
 ![Python](https://img.shields.io/badge/Python-3.14-3776AB)
@@ -18,7 +18,9 @@
 
 ---
 
-In _Task Bar Hero_ chests keep dropping, the inventory fills up and cube synthesis turns into endless clicking. This program runs that cycle on its own at the interval you choose. Only opening chests is fixed: every other function has its own **on/off** switch, and the **Neste ciclo** (this cycle) box lists what will run.
+In _Task Bar Hero_ chests keep dropping, the inventory fills up and cube synthesis turns into endless clicking. This program runs that cycle on its own at the interval you choose. Only opening chests is fixed: every other function has its own **on/off** switch.
+
+The window has three tabs: **Início** (start: interval, what runs in the cycle, counters and log), **Funções** (materials, synthesis and options) and **Baús de itens** (item stashes). Your choices are saved to `tbhbot_config.json`, next to the program, and come back the next time.
 
 The bot's window and the game screenshots are in Portuguese.
 
@@ -47,7 +49,8 @@ Opens the cube on **Synthesis** at the level you pick (Lv1~10 to Lv80~90), uses 
 Sends the pieces you pick to a numbered stash tab:
 
 - **Stashes you have:** the number grows with runes and DLCs. On the first cycle the program counts the tabs and **turns off** if it does not match.
-- **Target stash:** one of yours, with 49 slots. When full, the rest stays in the inventory.
+- **One rule per stash:** each takes the pieces and rarities you mark. A group with nothing marked means any (only "Arcano" = any Arcane piece); both empty, the stash takes nothing. A summary shows every rule.
+- **Priority and space:** the lowest-numbered stash that accepts the item wins. Each has 49 slots; when full, the next accepting one is tried.
 - **Pieces:** main weapon, off-hand, helmet, armor, gloves, boots, amulet, earring, ring and bracelet.
 - **Rarities:** Common to Cosmic.
 - **When:** **before** synthesis (marked items are never fused) or **after** it (fuses first, stores what is left).
@@ -96,7 +99,7 @@ python -m venv .venv
 4. Switch on only what you want and set it up. The first time, check **Simular** and watch.
 5. Click **LIGAR** (start) or press **ESC**. The cycle begins after 5 seconds.
 
-> **Warning:** synthesis destroys the items used and cannot be undone. The program changes the game's auto-fill filter and does not restore your previous one. While working, it uses your mouse and keyboard. The window's choices are not saved when you close it.
+> **Warning:** synthesis destroys the items used and cannot be undone. The program changes the game's auto-fill filter and does not restore your previous one. While working, it uses your mouse and keyboard.
 
 ## Troubleshooting
 
@@ -105,7 +108,7 @@ python -m venv .venv
 - **"o mouse foi movido durante um clique"** (mouse moved during a click): the cycle stopped to avoid a wrong click; it retries next time.
 - **"você informou N baús, mas o jogo mostra M"** (stash count mismatch): fix **Baús numerados que você tem** and start again.
 - **"Não consegui ler um item"** (could not read an item): keep the item info window visible in the game (Z key). The item stays in the inventory.
-- **"Não vou fundir: há item marcado..."** (synthesis skipped): the chosen stash is full or an item was not read. Free space or pick another stash.
+- **"Não vou fundir: há item marcado..."** (synthesis skipped): the stashes that accept the item are full or an item was not read. Free space or change the rules.
 - **"não consegui usar o OCR do Windows"** (Windows OCR unavailable): install Portuguese text recognition in the Windows language settings.
 - **Buttons or chests not recognized:** cut the images in `templates/` at your resolution.
 - **"item fora da raridade permitida no cubo"** (item above the allowed rarity): nothing was crafted; check `tbhbot_erro.png`.

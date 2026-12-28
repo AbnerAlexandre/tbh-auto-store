@@ -6,7 +6,7 @@
 
 [Português](README.md) · [English](README.en.md)
 
-<img src="docs/janela.png" alt="Janela do TBH Bot" width="640">
+<img src="docs/janela.png" alt="Aba Início do TBH Bot" width="300"> <img src="docs/janela_funcoes.png" alt="Aba Funções" width="300"> <img src="docs/janela_baus.png" alt="Aba Baús de itens" width="300">
 
 ![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6)
 ![Python](https://img.shields.io/badge/Python-3.14-3776AB)
@@ -18,7 +18,9 @@
 
 ---
 
-No _Task Bar Hero_ os baús caem o tempo todo, o inventário enche e a síntese no cubo vira uma repetição de cliques. O programa faz esse ciclo sozinho no intervalo que você escolher. Só abrir baús é fixo: cada outra função tem seu botão **LIGADO/DESLIGADO**, e o quadro **Neste ciclo** mostra o que vai rodar.
+No _Task Bar Hero_ os baús caem o tempo todo, o inventário enche e a síntese no cubo vira uma repetição de cliques. O programa faz esse ciclo sozinho no intervalo que você escolher. Só abrir baús é fixo: cada outra função tem seu botão **LIGADO/DESLIGADO**.
+
+A janela tem três abas: **Início** (intervalo, o que roda no ciclo, contadores e registro), **Funções** (materiais, síntese e opções) e **Baús de itens**. As escolhas são salvas em `tbhbot_config.json`, ao lado do programa, e voltam na próxima abertura.
 
 ## O que faz
 
@@ -45,7 +47,8 @@ Abre o cubo em **Síntese** no nível que você escolher (de Lv1~10 a Lv80~90), 
 Envia para um baú numerado as peças que você marcar:
 
 - **Baús que você tem:** a quantidade muda com runas e DLCs. No primeiro ciclo o programa conta as abas e **desliga** se não bater.
-- **Baú de destino:** um dos seus, com 49 espaços. Cheio, o resto fica no inventário.
+- **Uma regra por baú:** cada um recebe as peças e raridades que você marcar. Grupo sem nada marcado vale qualquer um (só "Arcano" = qualquer peça Arcana); os dois vazios, o baú não recebe nada. Um resumo mostra a regra de todos.
+- **Prioridade e espaço:** vale o baú de menor número que aceita o item. Cada um tem 49 espaços; cheio, tenta o próximo que aceita.
 - **Peças:** arma principal, arma secundária, capacete, armadura, luvas, botas, amuleto, brinco, anel e braçadeira.
 - **Raridades:** de Comum a Cósmico.
 - **Quando:** **antes** da síntese (o marcado nunca é fundido) ou **depois** (funde primeiro e guarda o que sobrar).
@@ -94,7 +97,7 @@ python -m venv .venv
 4. Ligue só o que quiser usar e configure. Na primeira vez, marque **Simular** e acompanhe.
 5. Clique em **LIGAR** ou aperte **ESC**. O ciclo começa em 5 segundos.
 
-> **Atenção:** a síntese destrói os itens usados e não tem volta. O programa muda o filtro de preenchimento automático do jogo e não restaura o anterior. Enquanto trabalha, ele usa o mouse e o teclado. As escolhas da janela não são salvas ao fechar.
+> **Atenção:** a síntese destrói os itens usados e não tem volta. O programa muda o filtro de preenchimento automático do jogo e não restaura o anterior. Enquanto trabalha, ele usa o mouse e o teclado.
 
 ## Se não funcionar
 
@@ -103,7 +106,7 @@ python -m venv .venv
 - **"o mouse foi movido durante um clique":** o ciclo parou para não clicar no lugar errado; ele tenta de novo no próximo.
 - **"você informou N baús, mas o jogo mostra M":** ajuste **Baús numerados que você tem** e ligue de novo.
 - **"Não consegui ler um item":** deixe a janela de informações do item visível no jogo (tecla Z). Ele fica no inventário.
-- **"Não vou fundir: há item marcado...":** o baú escolhido está cheio ou um item não foi lido. Libere espaço ou troque de baú.
+- **"Não vou fundir: há item marcado...":** os baús que aceitam o item estão cheios ou um item não foi lido. Libere espaço ou ajuste as regras.
 - **"não consegui usar o OCR do Windows":** instale o reconhecimento de texto em português nas configurações de idioma do Windows.
 - **Não reconhece botões ou baús:** recorte os modelos de `templates/` na sua resolução.
 - **"item fora da raridade permitida no cubo":** nada foi produzido; confira `tbhbot_erro.png`.
