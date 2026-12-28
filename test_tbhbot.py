@@ -108,7 +108,7 @@ for name in ("inventory_top", "inventory_scrolled"):
 assert [y for _, y in b.inventory_cells(cv2.imread("dev/inventory_top.png"), (543, 934))[::7]] == [681, 741, 801]
 assert [p for p in b.inventory_cells(cv2.imread("dev/inventory_end.png"), (543, 934)) if b.is_plus(cv2.imread("dev/inventory_end.png"), *p)]
 # configurações: voltam como foram salvas; arquivo estragado ou valor absurdo cai no padrão
-import json, os, tkinter as tk
+import json, os, tempfile, tkinter as tk
 b.CONFIG = "dev/test_config.json"
 if os.path.exists(b.CONFIG):
     os.remove(b.CONFIG)
@@ -171,4 +171,29 @@ assert all(b.slot_grade(full, *p) in (None, "Lendário") for p in cells[7:9])
 # número do balão equipado logo abaixo do título (parada real) não vira título
 assert gear.classify([(310, 404, "2,10"), (529, 398, "Arco Eterno"), (508, 440, "Grau Lendário")], (727, 615)) == ("equip", 0, 3)
 assert gear.classify([(728, 376, "Explorador"), (744, 422, "Virote Dimensional"), (707, 465, "Grau Raro")], (547, 735)) == ("equip", 1, 2)
+# idiomas: mesmos campos nas duas línguas, e o botão troca a janela e grava a escolha
+import re
+import lang
+holes = lambda s: sorted(re.findall(r"\{\w+\}", s))
+assert all(holes(k) == holes(v) and ("mouse" in k) == ("mouse" in v.lower()) for k, v in lang.EN.items())
+b.CONFIG = os.path.join(tempfile.mkdtemp(), "c.json")
+b.LOG = b.CONFIG + ".log"
+root = tk.Tk(); root.withdraw()
+app = b.App(root)
+app.set_language("en")
+root.update()
+# o aviso de destruição sai inteiro em inglês
+asked = []
+b.messagebox.askyesno = lambda title, text, **_: asked.append((title, text))
+app.top, app.level = 4, 8
+app.synthesis.set(True), app.dry.set(False), app.gear.set(False)
+app.refresh()
+assert app.hint.cget("text") == "Warning: this will destroy items Legendary and Immortal.", app.hint.cget("text")
+app.toggle()
+assert asked and "up to Immortal" in asked[0][1] and "não" not in asked[0][1], asked
+assert app.button.cget("text") == "START  (ESC)" and app.tabs["Funções"][0].cget("text") == "Functions"
+assert b.load_settings(b.CONFIG)["language"] == "en" and not b.load_settings(b.CONFIG)["problem"]
+app.set_language("pt")
+root.update()
+assert app.button.cget("text") == "LIGAR  (ESC)"
 print("OK")

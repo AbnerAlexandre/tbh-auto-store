@@ -8,6 +8,7 @@ import tempfile
 import unicodedata
 
 import cv2
+from lang import tr
 import numpy as np
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -107,10 +108,10 @@ def wanted_grade(rules, grade):
 def describe(rule):
     types, grades = rule
     if not types and not grades:
-        return "não recebe nada"
-    pieces = ("qualquer peça" if len(types) in (0, len(TYPES)) else ", ".join(TYPES[i][0] for i in sorted(types)))
-    rarities = ("qualquer raridade" if len(grades) in (0, len(ALL_GRADES))
-                else ", ".join(ALL_GRADES[i] for i in sorted(grades)))
+        return tr("não recebe nada")
+    pieces = (tr("qualquer peça") if len(types) in (0, len(TYPES)) else ", ".join(tr(TYPES[i][0]) for i in sorted(types)))
+    rarities = (tr("qualquer raridade") if len(grades) in (0, len(ALL_GRADES))
+                else ", ".join(tr(ALL_GRADES[i]) for i in sorted(grades)))
     return f"{pieces} · {rarities}"
 
 
@@ -156,7 +157,7 @@ class Ocr:
             while True:  # shortcut: sem tempo limite; o OCR local responde em décimos de segundo
                 row = self.process.stdout.readline()
                 if not row or row.startswith("##ERRO"):
-                    raise OSError(row.strip() or "o OCR do Windows fechou")
+                    raise OSError(row.strip() or tr("o OCR do Windows fechou"))
                 if row.startswith("##FIM"):
                     return lines
                 x, y, text = row.rstrip("\r\n").split("|", 2)

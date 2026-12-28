@@ -17,12 +17,14 @@ import win32gui
 import win32ui
 
 import gear
+import lang
+from lang import tr
 
 ctypes.windll.shcore.SetProcessDpiAwareness(2)
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 GAME_TITLE = "TaskBarHero"
-VERSION = "1.2.0"  # igual à tag e à release no GitHub; o que mudou está no CHANGELOG.md
+VERSION = "1.3.0"  # igual à tag e à release no GitHub; o que mudou está no CHANGELOG.md
 HOME = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__))
 LOG = os.path.join(HOME, "tbhbot.log")
 ERROR_SHOT = os.path.join(HOME, "tbhbot_erro.png")  # tela do jogo na última parada
@@ -67,7 +69,7 @@ def load(name):
     try:
         data = np.fromfile(os.path.join(BASE, "templates", name + ".png"), np.uint8)
     except OSError:
-        raise Abort(f"modelo ausente: {name}") from None
+        raise Abort(tr("modelo ausente: {name}", name=name)) from None
     return cv2.imdecode(data, cv2.IMREAD_COLOR)
 
 
@@ -259,13 +261,13 @@ class Game:
             raise Stop
         self.hwnd = win32gui.FindWindow(None, GAME_TITLE)
         if not self.hwnd:
-            raise Abort("jogo não está aberto")
+            raise Abort(tr("jogo não está aberto"))
         left, top, right, bottom = win32gui.GetWindowRect(self.hwnd)
         vx, vy, vw, vh = (win32api.GetSystemMetrics(i) for i in (76, 77, 78, 79))
         left, top = max(left, vx), max(top, vy)
         w, h = min(right, vx + vw) - left, min(bottom, vy + vh) - top
         if w <= 0 or h <= 0:
-            raise Abort("janela do jogo fora da tela ou minimizada")
+            raise Abort(tr("janela do jogo fora da tela ou minimizada"))
         screen = win32gui.GetDC(0)
         source = win32ui.CreateDCFromHandle(screen)
         memory = source.CreateCompatibleDC()
@@ -293,11 +295,11 @@ class Game:
         for attempt in range(20):  # o jogo pode levar mais de um quadro para aceitar o clique
             self.sleep(0.1)
             if win32api.GetCursorPos() != (x, y):
-                raise Abort("o mouse foi movido durante um clique")
+                raise Abort(tr("o mouse foi movido durante um clique"))
             if attempt and self.is_game_at(x, y):
                 break
         else:
-            raise Abort("outra janela está na frente do jogo")
+            raise Abort(tr("outra janela está na frente do jogo"))
         if win32api.GetSystemMetrics(win32con.SM_SWAPBUTTON):  # botões do mouse invertidos no Windows
             right = not right
         down, up = (win32con.MOUSEEVENTF_RIGHTDOWN, win32con.MOUSEEVENTF_RIGHTUP) if right else (
@@ -329,11 +331,11 @@ class Game:
                 return anchor
             point = find(self.grab(), button)
             if not point:
-                raise Abort("abra a janela HERO (tecla Tab) no jogo")
+                raise Abort(tr("abra a janela HERO (tecla Tab) no jogo"))
             self.click(point, wait=1.2)
             anchor = self.until(lambda: find(self.grab(), title))
         if not anchor:
-            raise Abort(f"não consegui abrir a janela ({title})")
+            raise Abort(tr("não consegui abrir a janela ({title})", title=title))
         return anchor
 
     # 1) baús
@@ -342,7 +344,7 @@ class Game:
             chests = find_chests(self.grab())
             if not chests:
                 return
-            self.log("Abrindo baú")
+            self.log(tr("Abrindo baú"))
             chest = chests[i % len(chests)]  # alterna: um balão travado não impede o outro
             try:
                 self.click(chest, right=True, wait=0.8)
@@ -350,7 +352,7 @@ class Game:
                 if "mouse" in str(error):
                     raise
                 # O balão muda de lugar quando sobra só um: baú nunca derruba o ciclo.
-                self.log(f"Baú pulado: {error}")
+                self.log(tr("Baú pulado: {error}", error=error))
                 return
             self.chests += 1
             self.park(chest)
@@ -361,8 +363,8 @@ class Game:
         self.click(self.at(stash, STASH_ANVIL))
         self.park(stash)
         if not find(self.grab(), "anvil_on"):
-            raise Abort("aba de materiais (bigorna) não ficou selecionada")
-        self.log("Guardando materiais")
+            raise Abort(tr("aba de materiais (bigorna) não ficou selecionada"))
+        self.log(tr("Guardando materiais"))
         self.click(self.at(stash, STASH_STORE_ALL), wait=1.0)
 
     # equipamentos
@@ -375,11 +377,12 @@ class Game:
         """Na primeira vez confere a quantidade de baús informada e se o OCR funciona."""
         tabs = self.stash_tabs()[1]
         if len(tabs) != self.gear_count:
-            raise Fatal(f"você informou {self.gear_count} baús, mas o jogo mostra {len(tabs)}. Ajuste e ligue de novo")
+            raise Fatal(tr("você informou {count} baús, mas o jogo mostra {shown}. Ajuste e ligue de novo",
+                           count=self.gear_count, shown=len(tabs)))
         try:
             self.ocr.read(self.grab())
         except OSError as error:
-            raise Fatal(f"não consegui usar o OCR do Windows: {error}") from None
+            raise Fatal(tr("não consegui usar o OCR do Windows: {error}", error=error)) from None
         self.stashes_checked = True
 
     def select_tab(self, number):
@@ -388,7 +391,7 @@ class Game:
             self.click(tabs[number - 1][0])
             stash, tabs = self.stash_tabs()
         if len(tabs) < number or not tabs[number - 1][1]:
-            raise Abort(f"não consegui selecionar o baú {number}")
+            raise Abort(tr("não consegui selecionar o baú {number}", number=number))
         return stash
 
     def stash_used(self, stash):
@@ -406,18 +409,18 @@ class Game:
             self.sleep(0.05)
         self.cursor = win32api.GetCursorPos()
         if max(abs(self.cursor[0] - x), abs(self.cursor[1] - y)) > 8:
-            raise Abort("o mouse foi movido durante a leitura do inventário")
+            raise Abort(tr("o mouse foi movido durante a leitura do inventário"))
 
     def check_cursor(self):
         """O balão lido só vale se o cursor ainda está onde o bot deixou."""
         if win32api.GetCursorPos() != self.cursor:
-            raise Abort("o mouse foi movido durante a leitura do inventário")
+            raise Abort(tr("o mouse foi movido durante a leitura do inventário"))
 
     def scroll(self, anchor, notches):
         self.point_at(self.at(anchor, INV_MIDDLE))
         self.check_cursor()
         if not self.is_game_at(*win32api.GetCursorPos()):
-            raise Abort("outra janela está na frente do jogo")
+            raise Abort(tr("outra janela está na frente do jogo"))
         for _ in range(abs(notches)):
             win32api.mouse_event(win32con.MOUSEEVENTF_WHEEL, 0, 0, 120 if notches > 0 else -120)
             self.sleep(0.05)
@@ -449,9 +452,9 @@ class Game:
         self.park(self.window("stash_title", "btn_stash"))  # o realce do botão atrapalha o reconhecimento
         anchor = find(self.grab(), "btn_stash")
         if not anchor:
-            raise Abort("abra a janela HERO (tecla Tab) no jogo")
+            raise Abort(tr("abra a janela HERO (tecla Tab) no jogo"))
         if not inventory_shown(self.grab(), anchor):
-            raise Abort("abra a aba Inventário na janela HERO")
+            raise Abort(tr("abra a aba Inventário na janela HERO"))
         self.click(self.at(anchor, INV_SORT), wait=1.0)  # ordena por raridade; não move nada para fora
         self.point_at(self.at(anchor, INV_AWAY))
         self.scroll(anchor, 30)
@@ -460,7 +463,7 @@ class Game:
             img = self.grab()
             cells = inventory_cells(img, anchor)
             if not cells or not inventory_shown(img, anchor):
-                raise Abort("não consegui ler o inventário: deixe a janela HERO inteira à vista")
+                raise Abort(tr("não consegui ler o inventário: deixe a janela HERO inteira à vista"))
             for point in cells:
                 if not slot_filled(img, *point) or is_plus(img, *point):
                     continue
@@ -475,15 +478,15 @@ class Game:
                     grade = GRADES.index(color) if color else -1
                     if grade < 0 or gear.wanted_grade(self.gear_rules, grade):
                         self.pending.add(grade)
-                        self.log("Não consegui ler um item; ele fica no inventário")
+                        self.log(tr("Não consegui ler um item; ele fica no inventário"))
                     continue
                 tabs = gear.targets(self.gear_rules, *result[1:]) if result[0] == "equip" else []
                 if not tabs:
                     self.ignored.add(look)
                     continue
-                name = f"{gear.TYPES[result[1]][0]} {gear.ALL_GRADES[result[2]]}"
+                name = f"{tr(gear.TYPES[result[1]][0])} {tr(gear.ALL_GRADES[result[2]])}"
                 if dry_run:
-                    self.log(f"Simulação: guardaria {name} no baú {tabs[0]}")
+                    self.log(tr("Simulação: guardaria {name} no baú {tab}", name=name, tab=tabs[0]))
                     self.ignored.add(look)  # o item continua lá: não anunciar duas vezes
                     continue
                 for tab in tabs:
@@ -494,13 +497,14 @@ class Game:
                     used = self.stash_used(stash)
                     if used >= gear.CAPACITY:
                         full.add(tab)
-                        self.log(f"Baú {tab} cheio ({gear.CAPACITY} itens)")
+                        self.log(tr("Baú {tab} cheio ({capacity} itens)", tab=tab, capacity=gear.CAPACITY))
                         continue
                     self.send_to_stash(point)
                     if not self.until(lambda: self.stash_used(stash) == used + 1, 3):
-                        raise Abort(f"o item não foi para o baú {tab}")
+                        raise Abort(tr("o item não foi para o baú {tab}", tab=tab))
                     self.stored += 1
-                    self.log(f"Guardado no baú {tab}: {name} ({used + 1}/{gear.CAPACITY})")
+                    self.log(tr("Guardado no baú {tab}: {name} ({used}/{capacity})", tab=tab, name=name, used=used + 1,
+                                capacity=gear.CAPACITY))
                     break
                 else:
                     self.pending.add(result[2])  # todos os baús que o aceitam estão cheios
@@ -514,7 +518,7 @@ class Game:
             previous = view.copy()
             self.scroll(anchor, -2)
         else:
-            raise Abort("não cheguei ao fim do inventário")
+            raise Abort(tr("não cheguei ao fim do inventário"))
         self.scroll(anchor, 30)
 
     def exclude_stash_items(self, cube):
@@ -527,7 +531,7 @@ class Game:
         self.click((x, y))
         self.park(cube)
         if not excluded():
-            raise Abort('não consegui marcar "Excluir itens do baú" no cubo')
+            raise Abort(tr('não consegui marcar "Excluir itens do baú" no cubo'))
 
     # 3 e 4) cubo
     def prepare_cube(self):
@@ -541,18 +545,18 @@ class Game:
             self.click(self.at(cube, CUBE_FUNC_SINTESE))
             self.park(cube)
             if not synthesis_shown(self.grab(), cube):
-                raise Abort("não consegui selecionar Síntese no cubo")
+                raise Abort(tr("não consegui selecionar Síntese no cubo"))
         # Antes de qualquer outro clique: no Contínuo o botão de produzir fica aceso com o cubo vazio,
         # e um clique perdido (lista de níveis que não abre) fundiria em lote.
         if not single_mode(self.grab(), cube):  # o bot só funde um a um
             self.click(self.at(cube, CUBE_MODE))
             self.park(cube)
             if not single_mode(self.grab(), cube):
-                raise Abort("não consegui mudar o cubo de Contínuo para Único")
+                raise Abort(tr("não consegui mudar o cubo de Contínuo para Único"))
         if any(slot_filled(self.grab(), *self.at(cube, s)) for s in SLOTS):  # sobra de ciclo interrompido
             self.click(self.at(cube, CUBE_RETURN))  # devolve ao inventário, não destrói
             if self.filled(cube)[1]:
-                raise Abort("o cubo já tem itens; esvazie antes de ligar o bot")
+                raise Abort(tr("o cubo já tem itens; esvazie antes de ligar o bot"))
         self.select_level(cube)
         if self.gear:
             self.exclude_stash_items(cube)
@@ -561,7 +565,7 @@ class Game:
             self.click(self.at(cube, CUBE_AUTOFILL_EQUIP))
             self.park(cube)
             if not equipment_mode(self.grab(), cube):
-                raise Abort("preenchimento automático não está em Equipamento")
+                raise Abort(tr("preenchimento automático não está em Equipamento"))
         return cube
 
     def select_level(self, cube):
@@ -569,12 +573,12 @@ class Game:
             return
         # Se a lista não abrir, o clique no item cai no botão de produzir: só mexer com o cubo vazio.
         if self.filled(cube)[1]:
-            raise Abort("o cubo tem itens: o nível não foi trocado")
+            raise Abort(tr("o cubo tem itens: o nível não foi trocado"))
         self.click(self.at(cube, CUBE_LEVEL))
         self.click(self.at(cube, (126, round(105 + 39.75 * self.level))))  # item do menu
         self.park(cube)
         if read_level(self.grab(), cube) != self.level:
-            raise Abort(f"não consegui selecionar o nível {LEVELS[self.level]} no cubo")
+            raise Abort(tr("não consegui selecionar o nível {level} no cubo", level=LEVELS[self.level]))
 
     def level_boxes(self):
         """Caixas do filtro na linha do nível escolhido."""
@@ -584,7 +588,7 @@ class Game:
         self.click(self.at(cube, CUBE_GEAR), wait=1.0)
         panel = self.until(lambda: find(self.grab(), "set_title"))
         if not panel:
-            raise Abort("janela de preenchimento automático não abriu")
+            raise Abort(tr("janela de preenchimento automático não abriu"))
         self.click(self.at(panel, SET_TAB_EQUIP))
         self.park(panel)
         return panel
@@ -600,13 +604,13 @@ class Game:
                 return current
             previous = current
             self.sleep(0.3)
-        raise Abort("a janela do filtro não parou de mudar")
+        raise Abort(tr("a janela do filtro não parou de mudar"))
 
     def close_settings(self, panel):
         if find(self.grab(), "set_title"):
             self.click(self.at(panel, SET_CLOSE), wait=1.0)
         if not self.until(lambda: find(self.grab(), "cube_title")):
-            raise Abort("o cubo não voltou depois de fechar o filtro")
+            raise Abort(tr("o cubo não voltou depois de fechar o filtro"))
 
     def set_grades(self, cube, wanted):
         """Marca na linha do nível escolhido exatamente os graus pedidos, salva e confere reabrindo."""
@@ -619,12 +623,12 @@ class Game:
             self.click(self.at(panel, SET_EXCLUDE_UNIQUE), wait=0.4)
         self.park(panel)
         if not self.until(lambda: self.read_settings(panel) == (list(wanted), True)):
-            raise Abort("não consegui ajustar os graus do preenchimento")
+            raise Abort(tr("não consegui ajustar os graus do preenchimento"))
         self.click(self.at(panel, SET_SAVE), wait=1.0)
         self.close_settings(panel)
         panel = self.open_settings(cube)
         if not self.until(lambda: self.read_settings(panel) == (list(wanted), True)):
-            raise Abort("o filtro não foi salvo: nada será fundido")
+            raise Abort(tr("o filtro não foi salvo: nada será fundido"))
         self.close_settings(panel)
 
     def check_cube(self, cube, img):
@@ -635,7 +639,7 @@ class Game:
                 or not equipment_mode(img, cube)
                 or not single_mode(img, cube)
                 or (self.gear and not stash_excluded(img, cube))):
-            raise Abort("o cubo mudou durante o ciclo: nada foi fundido")
+            raise Abort(tr("o cubo mudou durante o ciclo: nada foi fundido"))
 
     def left_level(self, cube, img):
         """Sem 9 itens de nenhum grau marcado no nível escolhido, o jogo troca de nível sozinho."""
@@ -656,7 +660,7 @@ class Game:
             self.close_settings(panel)
             if same:
                 return
-        self.log("Ajustando o filtro: " + ", ".join(g for g, on in zip(GRADES, wanted) if on))
+        self.log(tr("Ajustando o filtro: {grades}", grades=", ".join(tr(g) for g, on in zip(GRADES, wanted) if on)))
         self.filter = None
         self.set_grades(cube, wanted)
         self.filter = list(wanted)
@@ -676,34 +680,34 @@ class Game:
                 if full:
                     self.click(self.at(cube, CUBE_RETURN))
                 self.select_level(cube)  # deixa o cubo no nível do usuário para o preenchimento manual
-                self.log(NO_ITEMS)
+                self.log(tr(NO_ITEMS))
                 return
             if not full:
-                self.log(NO_ITEMS)
+                self.log(tr(NO_ITEMS))
                 return
             grades = {slot_grade(img, *p) for p in full}
             known = len(grades) == 1 and grades <= allowed
             if len(full) < 9:  # preenchimento incompleto: acabaram os itens; o filtro fica como está
                 self.click(self.at(cube, CUBE_RETURN))
-                self.log(NO_ITEMS)
+                self.log(tr(NO_ITEMS))
                 return
             if not known:
                 self.click(self.at(cube, CUBE_RETURN))
-                raise Abort("item fora da raridade permitida no cubo: nada foi fundido")
+                raise Abort(tr("item fora da raridade permitida no cubo: nada foi fundido"))
             grade = grades.pop()
             self.check_cube(cube, img)
             if dry_run:
-                self.log(f"Simulação: fundiria 9 itens {grade}")
+                self.log(tr("Simulação: fundiria 9 itens {grade}", grade=tr(grade)))
                 self.click(self.at(cube, CUBE_RETURN))
                 return
             self.click(self.at(cube, CUBE_CRAFT), wait=3.0)
             if not self.until(lambda: self.filled(cube)[1] == [self.at(cube, MIDDLE)], 6):
-                raise Abort("resultado da síntese não apareceu só no meio do cubo")
+                raise Abort(tr("resultado da síntese não apareceu só no meio do cubo"))
             self.click(self.at(cube, MIDDLE), right=True, wait=1.0)
             if not self.until(lambda: not self.filled(cube)[1]):
-                raise Abort("não consegui retirar o item (inventário cheio?)")
+                raise Abort(tr("não consegui retirar o item (inventário cheio?)"))
             self.fusions += 1
-            self.log(f"Fundido: 9 {grade}")
+            self.log(tr("Fundido: 9 {grade}", grade=tr(grade)))
             made = GRADES.index(grade) + 1
             if self.gear and self.gear_first and made <= top and gear.wanted_grade(self.gear_rules, made):
                 return True
@@ -726,12 +730,12 @@ class Game:
                     win32api.keybd_event(win32con.VK_MENU, 0, win32con.KEYEVENTF_KEYUP, 0)
                 self.sleep(0.3)
                 if win32gui.GetForegroundWindow() != self.hwnd:
-                    raise Abort("não consegui dar o foco ao jogo para abrir a janela HERO")
-                self.log("Abrindo a janela HERO (Tab)")
+                    raise Abort(tr("não consegui dar o foco ao jogo para abrir a janela HERO"))
+                self.log(tr("Abrindo a janela HERO (Tab)"))
                 tap(win32con.VK_TAB)
                 if self.until(seen):
                     return
-        raise Abort("abra a janela HERO (tecla Tab) no jogo")
+        raise Abort(tr("abra a janela HERO (tecla Tab) no jogo"))
 
     def work(self, top, dry_run):
         """Baús, materiais e síntese; repete enquanto caírem baús durante a fusão."""
@@ -750,25 +754,25 @@ class Game:
                 self.store_gear(dry_run)
             if self.synthesis:
                 if self.gear and self.gear_first and any(grade <= top for grade in self.pending):
-                    self.log("Não vou fundir: há item marcado para guardar que ficou no inventário")
+                    self.log(tr("Não vou fundir: há item marcado para guardar que ficou no inventário"))
                 else:
                     while self.synthesize(self.prepare_cube(), top, dry_run):
                         self.store_gear(dry_run)  # o item novo pode ser marcado: guarda antes de ele virar material
                         if any(grade <= top for grade in self.pending):
-                            self.log("Parei de fundir: há item marcado para guardar que ficou no inventário")
+                            self.log(tr("Parei de fundir: há item marcado para guardar que ficou no inventário"))
                             break
             if self.gear and not (self.gear_first and not self.synthesis):
                 self.store_gear(dry_run)  # o que a síntese criou, ou o que ela deixou para trás
             # Sem liberar espaço nesta volta, repetir não adianta nada.
             if dry_run or self.fusions + self.stored == before or not find_chests(self.grab()):
                 return
-            self.log("Caíram mais baús; repetindo")
+            self.log(tr("Caíram mais baús; repetindo"))
 
     def cycle(self, top, dry_run):
         """Se permitido, deixa o jogo na frente das outras janelas só enquanto trabalha."""
         hwnd = win32gui.FindWindow(None, GAME_TITLE)
         if not hwnd:
-            raise Abort("jogo não está aberto")
+            raise Abort(tr("jogo não está aberto"))
         if not self.may_show:
             return self.work(top, dry_run)
         previous = win32gui.GetForegroundWindow()
@@ -810,7 +814,7 @@ def load_settings(path):
     Arquivo ausente: tudo no padrão. Arquivo ilegível ou com valor inválido: o que der para aproveitar volta,
     a síntese fica desligada (o padrão dela destrói itens) e "problem" vem verdadeiro.
     """
-    settings = {"minutes": "10", "top": 2, "level": 8, "materials": True, "synthesis": True, "gear": False,
+    settings = {"language": "pt", "minutes": "10", "top": 2, "level": 8, "materials": True, "synthesis": True, "gear": False,
                 "gear_count": 7, "gear_first": True, "dry": False, "show": True, "rules": {}, "problem": False}
 
     def whole(value, low, high):
@@ -835,6 +839,8 @@ def load_settings(path):
         value = saved[key]
         if key in limits:
             valid = whole(value, *limits[key])
+        elif key == "language":
+            valid = value in lang.LANGUAGES
         elif key == "minutes":
             valid = isinstance(value, str) and len(value) <= 8
         else:
@@ -891,19 +897,38 @@ class App:
         self.gear_first = saved["gear_first"]
         self.dry = tk.BooleanVar(value=saved["dry"])
         self.show = tk.BooleanVar(value=saved["show"])
-        body = tk.Frame(root, bg=BG, padx=self.px(16), pady=self.px(12))
+        self.history = []  # o registro sobrevive à troca de idioma
+        self.language = lang.current = saved["language"]
+        self.build()
+        self.open_tab("Início")
+        self.refresh()
+        if saved["problem"]:
+            self.log(tr("PAREI: as configurações salvas têm erro. A síntese ficou desligada; confira tudo antes de ligar. ")
+                     + (tr("Cópia do arquivo em tbhbot_config.json.bak") if self.can_save else tr("O arquivo não foi alterado")))
+        self.minutes.trace_add("write", lambda *_: self.save())
+        self.esc_down = False
+        self.poll_esc()
+        self.tick()
+
+    def build(self):
+        body = tk.Frame(self.root, bg=BG, padx=self.px(16), pady=self.px(12))
         body.pack()
+        self.body = body
 
         header = tk.Frame(body, bg=BG)
         header.pack(fill="x")
         tk.Label(header, text="TBH Bot", bg=BG, fg=GOLD, font=(FONT, 18, "bold")).pack(side="left")
         self.status = tk.Label(header, bg=CARD, fg=MUTED, font=(FONT, 10, "bold"), padx=self.px(10), pady=self.px(4))
         self.status.pack(side="right")
+        for code in reversed(lang.LANGUAGES):
+            chip = self.chip(header, code.upper(), lambda c=code: self.set_language(c))
+            chip.pack(side="right", padx=(0, self.px(6 if code == lang.LANGUAGES[-1] else 2)))
+            self.paint(chip, code == self.language)
 
         self.button = tk.Button(body, command=self.toggle, relief="flat", bd=0, fg="white", activeforeground="white",
                                 font=(FONT, 14, "bold"), cursor="hand2", pady=self.px(6))
         self.button.pack(fill="x", pady=(self.px(10), self.px(2)))
-        tk.Label(body, text="ESC liga e desliga, mesmo com outro programa em foco.", bg=BG, fg=MUTED,
+        tk.Label(body, text=tr("ESC liga e desliga, mesmo com outro programa em foco."), bg=BG, fg=MUTED,
                  font=(FONT, 9)).pack()
 
         bar = tk.Frame(body, bg=BG)
@@ -914,7 +939,7 @@ class App:
         for column, (name, build) in enumerate((("Início", self.build_home), ("Funções", self.build_functions),
                                                 ("Baús de itens", self.build_stashes),
                                                 ("Resumo", self.build_summary))):
-            button = tk.Button(bar, text=name, command=lambda n=name: self.open_tab(n), relief="flat", bd=0,
+            button = tk.Button(bar, text=tr(name), command=lambda n=name: self.open_tab(n), relief="flat", bd=0,
                                cursor="hand2", font=(FONT, 10, "bold"), pady=self.px(5))
             button.grid(row=0, column=column, sticky="ew", padx=self.px(1))
             bar.columnconfigure(column, weight=1, uniform="tab")
@@ -924,15 +949,18 @@ class App:
             self.tabs[name] = (button, page)
         holder.columnconfigure(0, minsize=self.px(430))
 
+    def set_language(self, code):
+        if code == self.language or self.running():
+            return
+        self.language = lang.current = code
+        self.body.destroy()
+        self.locked, self.sections = [], []
+        self.build()
+        for line in self.history:
+            self._write(line, keep=False)
         self.open_tab("Início")
         self.refresh()
-        if saved["problem"]:
-            self.log("PAREI: as configurações salvas têm erro. A síntese ficou desligada; confira tudo antes de ligar. "
-                     + ("Cópia do arquivo em tbhbot_config.json.bak" if self.can_save else "O arquivo não foi alterado"))
-        self.minutes.trace_add("write", lambda *_: self.save())
-        self.esc_down = False
-        self.poll_esc()
-        self.tick()
+        self.tick(again=False)
 
     def open_tab(self, name):
         for other, (button, page) in self.tabs.items():
@@ -941,7 +969,7 @@ class App:
         self.tabs[name][1].tkraise()
 
     def build_home(self, parent):
-        card = self.card(parent, "REPETIR A CADA")
+        card = self.card(parent, tr("REPETIR A CADA"))
         row = tk.Frame(card, bg=CARD)
         row.pack(fill="x")
         self.chip(row, "−", lambda: self.step(-5)).pack(side="left")
@@ -953,16 +981,16 @@ class App:
         for value in (60, 40, 20, 10):
             self.chip(row, str(value), lambda v=value: self.set_minutes(v)).pack(side="right", padx=(self.px(4), 0))
 
-        card = self.card(parent, "NESTE CICLO")
+        card = self.card(parent, tr("NESTE CICLO"))
         self.summary = [tk.Label(card, bg=CARD, font=(FONT, 10), anchor="w") for _ in range(4)]
         for line in self.summary:
             line.pack(fill="x")
 
         row = tk.Frame(parent, bg=BG)
         row.pack(fill="x", pady=(self.px(10), 0))
-        self.chest_count = self.stat(row, "baús abertos", 0)
-        self.stored_count = self.stat(row, "itens guardados", 1)
-        self.fusion_count = self.stat(row, "fusões feitas", 2)
+        self.chest_count = self.stat(row, tr("baús abertos"), 0)
+        self.stored_count = self.stat(row, tr("itens guardados"), 1)
+        self.fusion_count = self.stat(row, tr("fusões feitas"), 2)
 
         self.text = tk.Text(parent, width=54, height=10, state="disabled", font=("Consolas", 9), bg=CARD, fg=TEXT,
                             relief="flat", padx=self.px(8), pady=self.px(6), wrap="word")
@@ -971,49 +999,49 @@ class App:
             self.text.tag_configure(tag, foreground=color)
 
     def build_functions(self, parent):
-        self.section(parent, "Abrir baús", None, "De estágio, comuns e da peste.")
-        self.section(parent, "Guardar materiais", self.materials, "Aba da bigorna (DLC). Desligue se você não tem.")
+        self.section(parent, tr("Abrir baús"), None, tr("De estágio, comuns e da peste."))
+        self.section(parent, tr("Guardar materiais"), self.materials, tr("Aba da bigorna (DLC). Desligue se você não tem."))
 
-        body = self.section(parent, "Fazer a síntese", self.synthesis, None)
-        self.label(body, "Nível")
+        body = self.section(parent, tr("Fazer a síntese"), self.synthesis, None)
+        self.label(body, tr("Nível"))
         self.level_chips = self.chips(body, LEVELS, 5, self.choose_level)
-        self.label(body, "Fundir até a raridade")
+        self.label(body, tr("Fundir até a raridade"))
         self.grade_chips = self.chips(body, GRADES, 5, self.choose)
         self.hint = self.note(body)
 
-        card = self.card(parent, "OPÇÕES")
-        for text, var in (("Simular (não funde nem guarda equipamento)", self.dry),
-                          ("Abrir o jogo se estiver atrás de outra janela", self.show)):
+        card = self.card(parent, tr("OPÇÕES"))
+        for text, var in ((tr("Simular (não funde nem guarda equipamento)"), self.dry),
+                          (tr("Abrir o jogo se estiver atrás de outra janela"), self.show)):
             check = tk.Checkbutton(card, text=text, variable=var, command=self.refresh, bg=CARD, fg=TEXT, selectcolor=BG,
                                    activebackground=CARD, activeforeground=TEXT, font=(FONT, 10), bd=0, highlightthickness=0)
             check.pack(anchor="w")
             self.locked.append(check)
 
     def build_stashes(self, parent):
-        body = self.section(parent, "Guardar equipamentos", self.gear, None)
+        body = self.section(parent, tr("Guardar equipamentos"), self.gear, None)
         row = tk.Frame(body, bg=CARD)
         row.pack(fill="x")
-        tk.Label(row, text="Baús numerados que você tem", bg=CARD, fg=TEXT, font=(FONT, 9)).pack(side="left")
+        tk.Label(row, text=tr("Baús numerados que você tem"), bg=CARD, fg=TEXT, font=(FONT, 9)).pack(side="left")
         self.chip(row, "+", lambda: self.count_tabs(1)).pack(side="right")
         self.count_label = tk.Label(row, bg=CARD, fg=TEXT, width=3, font=(FONT, 12, "bold"))
         self.count_label.pack(side="right")
         self.chip(row, "−", lambda: self.count_tabs(-1)).pack(side="right")
-        self.label(body, "Configurar o baú número")
+        self.label(body, tr("Configurar o baú número"))
         self.tab_chips = self.chips(body, [str(n) for n in range(1, 8)], 7, lambda i: self.pick("editing", i + 1))
         self.rule_label = self.note(body)
-        self.label(body, "Peças")
+        self.label(body, tr("Peças"))
         self.type_chips = self.chips(body, [name for name, _, _ in gear.TYPES], 3, lambda i: self.flip(0, i))
-        self.label(body, "Raridades")
+        self.label(body, tr("Raridades"))
         self.rarity_chips = self.chips(body, gear.ALL_GRADES, 5, lambda i: self.flip(1, i))
-        self.chip(body, "Limpar este baú", self.clear_rule).pack(anchor="e", pady=(self.px(4), 0))
-        self.label(body, "Quando guardar")
-        self.when_chips = self.chips(body, ["Antes da síntese", "Depois da síntese"], 2,
+        self.chip(body, tr("Limpar este baú"), self.clear_rule).pack(anchor="e", pady=(self.px(4), 0))
+        self.label(body, tr("Quando guardar"))
+        self.when_chips = self.chips(body, [tr("Antes da síntese"), tr("Depois da síntese")], 2,
                                      lambda i: self.pick("gear_first", i == 0))
         self.when_hint = self.note(body)
 
 
     def build_summary(self, parent):
-        card = self.card(parent, "RESUMO DOS BAÚS")
+        card = self.card(parent, tr("RESUMO DOS BAÚS"))
         self.rule_lines = [tk.Label(card, bg=CARD, font=(FONT, 9), anchor="w", justify="left", wraplength=self.px(400))
                            for _ in range(7)]
         for line in self.rule_lines:
@@ -1045,7 +1073,7 @@ class App:
         switch = tk.Button(row, relief="flat", bd=0, width=13, font=(FONT, 9, "bold"), pady=self.px(2))
         switch.pack(side="right")
         if var is None:
-            switch.configure(text="SEMPRE", bg=LINE, fg=MUTED, activebackground=LINE, activeforeground=MUTED)
+            switch.configure(text=tr("SEMPRE"), bg=LINE, fg=MUTED, activebackground=LINE, activeforeground=MUTED)
         else:
             switch.configure(cursor="hand2", command=lambda: (var.set(not var.get()), self.refresh()))
             self.locked.append(switch)
@@ -1063,7 +1091,7 @@ class App:
         row.pack(fill="x")
         chips = []
         for i, name in enumerate(names):
-            chip = self.chip(row, name, lambda i=i: command(i))
+            chip = self.chip(row, tr(name), lambda i=i: command(i))
             chip.grid(row=i // columns, column=i % columns, sticky="ew", padx=self.px(2), pady=self.px(2))
             row.columnconfigure(i % columns, weight=1, uniform="chip")
             chips.append(chip)
@@ -1128,7 +1156,7 @@ class App:
         """Grava as escolhas a cada mudança: fechar o programa de qualquer jeito não perde nada."""
         if not self.can_save:
             return
-        settings = {"minutes": self.minutes.get()[:8], "top": self.top, "level": self.level,
+        settings = {"language": self.language, "minutes": self.minutes.get()[:8], "top": self.top, "level": self.level,
                     "materials": self.materials.get(), "synthesis": self.synthesis.get(), "gear": self.gear.get(),
                     "gear_count": self.gear_count, "gear_first": self.gear_first, "dry": self.dry.get(),
                     "show": self.show.get(),
@@ -1152,7 +1180,7 @@ class App:
             card.configure(highlightbackground=GREEN if on else LINE, highlightcolor=GREEN if on else LINE)
             name.configure(fg=TEXT if on else MUTED)
             if var is not None:
-                switch.configure(text="● LIGADO" if on else "○ DESLIGADO", bg=GREEN if on else LINE,
+                switch.configure(text=tr("● LIGADO") if on else tr("○ DESLIGADO"), bg=GREEN if on else LINE,
                                  fg="white" if on else MUTED, activebackground=GREEN if on else LINE,
                                  activeforeground="white", disabledforeground="white" if on else MUTED)
                 if on and body.winfo_children():
@@ -1166,8 +1194,8 @@ class App:
             self.paint(chip, i <= top, GRADE_COLORS[i])
         risky = top >= 3
         self.hint.configure(fg=GOLD if risky else MUTED,
-                            text=("Atenção: vai destruir itens " + " e ".join(GRADES[3:top + 1]) + ".") if risky
-                            else f"Funde de Comum até {GRADES[top]}, sem equipamento único.")
+                            text=(tr("Atenção: vai destruir itens ") + tr(" e ").join(tr(g) for g in GRADES[3:top + 1]) + ".") if risky
+                            else tr("Funde de Comum até {grade}, sem equipamento único.", grade=tr(GRADES[top])))
         self.count_label.configure(text=str(self.gear_count))
         active = self.active_rules()
         for i, chip in enumerate(self.tab_chips):
@@ -1175,39 +1203,39 @@ class App:
             chip.configure(text=f"{i + 1} •" if i + 1 in active else str(i + 1))
             chip.grid() if i < self.gear_count else chip.grid_remove()
         types, grades = self.rules[self.editing]
-        self.rule_label.configure(text=f"Baú {self.editing}: {gear.describe((types, grades))}.\n"
-                                       "Nada marcado num grupo vale qualquer um.")
+        self.rule_label.configure(text=tr("Baú {n}: {rule}.\nNada marcado num grupo vale qualquer um.", n=self.editing,
+                                          rule=gear.describe((types, grades))))
         for i, chip in enumerate(self.type_chips):
             self.paint(chip, i in types)
         for i, chip in enumerate(self.rarity_chips):
             self.paint(chip, i in grades, RARITY_COLORS[i])
         for n, line in enumerate(self.rule_lines, 1):
-            line.configure(text=f"Baú {n}: {gear.describe(self.rules[n])}", fg=TEXT if n in active else MUTED)
+            line.configure(text=tr("Baú {n}: {rule}", n=n, rule=gear.describe(self.rules[n])), fg=TEXT if n in active else MUTED)
             line.pack(fill="x") if n <= self.gear_count else line.pack_forget()
         for i, chip in enumerate(self.when_chips):
             self.paint(chip, (i == 0) == self.gear_first)
-        self.when_hint.configure(text="O que estiver marcado é guardado primeiro e não é fundido." if self.gear_first
-                                 else "Funde primeiro: item marcado dentro da raridade da síntese pode ser destruído.",
+        self.when_hint.configure(text=tr("O que estiver marcado é guardado primeiro e não é fundido.") if self.gear_first
+                                 else tr("Funde primeiro: item marcado dentro da raridade da síntese pode ser destruído."),
                                  fg=MUTED if self.gear_first else GOLD)
         self.refresh_summary()
         self.save()
 
     def refresh_summary(self):
         synthesis, storing = self.synthesis.get(), self.gear.get()
-        sim = " (simulação)" if self.dry.get() else ""
-        materials = ("Guardar materiais", self.materials.get())
+        sim = tr(" (simulação)") if self.dry.get() else ""
+        materials = (tr("Guardar materiais"), self.materials.get())
         if not storing:
-            gear_line = ("Guardar equipamentos", False)
+            gear_line = (tr("Guardar equipamentos"), False)
         elif self.active_rules():
             numbers = ", ".join(map(str, self.active_rules()))
-            gear_line = (f"Guardar equipamentos nos baús {numbers}{sim}", True)
+            gear_line = (tr("Guardar equipamentos nos baús {numbers}{sim}", numbers=numbers, sim=sim), True)
         else:
-            gear_line = ("Guardar equipamentos: defina o que vai em cada baú", None)
-        fuse = (f"Síntese Lv{LEVELS[self.level]} até {GRADES[self.fuse_top()]}{sim}" if synthesis else "Síntese", synthesis)
-        steps = [("Abrir baús", True), materials] + ([gear_line, fuse] if self.gear_first else [fuse, gear_line])
+            gear_line = (tr("Guardar equipamentos: defina o que vai em cada baú"), None)
+        fuse = (tr("Síntese Lv{level} até {grade}{sim}", level=LEVELS[self.level], grade=tr(GRADES[self.fuse_top()]), sim=sim) if synthesis else tr("Síntese"), synthesis)
+        steps = [(tr("Abrir baús"), True), materials] + ([gear_line, fuse] if self.gear_first else [fuse, gear_line])
         for line, (text, on) in zip(self.summary, steps):
             mark, color = ("!", GOLD) if on is None else ("✔", TEXT) if on else ("✖", MUTED)
-            line.configure(text=f"{mark}  {text}" + ("" if on is not False else " — desligado"), fg=color)
+            line.configure(text=f"{mark}  {text}" + ("" if on is not False else tr(" — desligado")), fg=color)
 
     def read_minutes(self):
         try:
@@ -1226,20 +1254,20 @@ class App:
         self.esc_down = down
         self.root.after(30, self.poll_esc)
 
-    def tick(self):
+    def tick(self, again=True):
         """Estado, contagem regressiva e contadores."""
         on = self.running()
         if not on:
-            text, color = "● DESLIGADO", MUTED
+            text, color = tr("● DESLIGADO"), MUTED
         elif self.stop.is_set():
-            text, color = "● PARANDO", RED
+            text, color = tr("● PARANDO"), RED
         elif self.next_run:
             left = max(int(self.next_run - time.monotonic()), 0)
-            text, color = f"● PRÓXIMO EM {left // 60:02d}:{left % 60:02d}", GOLD
+            text, color = tr("● PRÓXIMO EM {time}", time=f"{left // 60:02d}:{left % 60:02d}"), GOLD
         else:
-            text, color = "● EXECUTANDO", GREEN
+            text, color = tr("● EXECUTANDO"), GREEN
         self.status.configure(text=text, fg=color)
-        self.button.configure(text="DESLIGAR  (ESC)" if on else "LIGAR  (ESC)", bg=RED if on else GREEN,
+        self.button.configure(text=tr("DESLIGAR  (ESC)") if on else tr("LIGAR  (ESC)"), bg=RED if on else GREEN,
                               activebackground=RED if on else GREEN)
         for widget in self.locked + [self.entry]:
             widget.configure(state="disabled" if on else "normal")
@@ -1247,7 +1275,8 @@ class App:
             self.chest_count.configure(text=str(self.game.chests))
             self.fusion_count.configure(text=str(self.game.fusions))
             self.stored_count.configure(text=str(self.game.stored))
-        self.root.after(200, self.tick)
+        if again:
+            self.root.after(200, self.tick)
 
     def log(self, message):
         try:
@@ -1257,8 +1286,11 @@ class App:
             pass  # sem arquivo, o registro continua na janela
         self.root.after(0, self._write, f"{time.strftime('%H:%M:%S')} {message}\n")
 
-    def _write(self, line):
-        tag = "bad" if ("PAREI" in line or "ERRO" in line) else "good" if "Fundido" in line else ""
+    def _write(self, line, keep=True):
+        if keep:
+            self.history = self.history[-199:] + [line]
+        tag = ("bad" if any(w in line for w in ("PAREI", "ERRO", "STOPPED", "ERROR"))
+               else "good" if "Fundido" in line or "Synthesized" in line else "")
         self.text.configure(state="normal")
         self.text.insert("end", line, tag)
         self.text.see("end")
@@ -1271,22 +1303,23 @@ class App:
         if self.running():
             if not self.stop.is_set():
                 self.stop.set()
-                self.log("Desligando")
+                self.log(tr("Desligando"))
             return
         minutes = self.read_minutes()
         if minutes is None:
-            self.log("Minutos inválidos (use de 0,5 a 1440)")
+            self.log(tr("Minutos inválidos (use de 0,5 a 1440)"))
             return
         self.open_tab("Início")  # é onde aparecem o registro e os contadores
         if self.gear.get() and not self.active_rules():
-            self.log("PAREI: defina o que vai em cada baú, ou desligue Guardar equipamentos")
+            self.log(tr("PAREI: defina o que vai em cada baú, ou desligue Guardar equipamentos"))
             return
         top = self.fuse_top()
         if top >= 3 and self.synthesis.get() and not self.dry.get():
             self.asking = True
             yes = messagebox.askyesno(
-                "Fundir itens raros?", f"O bot vai fundir itens Lv{LEVELS[self.level]} até {GRADES[top]}. Isso destrói os itens e não "
-                "tem volta.\n\nLigar mesmo assim?", icon="warning", default="no", parent=self.root)
+                tr("Fundir itens raros?"),
+                tr("O bot vai fundir itens Lv{level} até {grade}. Isso destrói os itens e não tem volta.\n\nLigar mesmo assim?",
+                   level=LEVELS[self.level], grade=tr(GRADES[top])), icon="warning", default="no", parent=self.root)
             self.asking = False
             if not yes:
                 return
@@ -1303,7 +1336,7 @@ class App:
 
     def run(self, game, minutes, top, dry_run):
         try:
-            self.log("Ligado. Começo em 5 s (ESC cancela)")
+            self.log(tr("Ligado. Começo em 5 s (ESC cancela)"))
             game.sleep(5)
             while True:
                 self.next_run = None
@@ -1312,19 +1345,20 @@ class App:
                 except Stop:
                     raise
                 except Fatal as error:
-                    self.log(f"PAREI: {error}")
+                    self.log(tr("PAREI: {error}", error=error))
                     save_error_shot(game)
                     return
                 except Exception as error:  # falha: registra e tenta de novo no próximo ciclo
                     known = isinstance(error, Abort)
-                    self.log(f"PAREI este ciclo: {error}" if known else f"ERRO: {type(error).__name__}: {error}")
+                    self.log(tr("PAREI este ciclo: {error}", error=error) if known
+                             else tr("ERRO: {kind}: {error}", kind=type(error).__name__, error=error))
                     game.filter = None  # o filtro pode ter mudado: ajustar de novo
                     save_error_shot(game)
-                self.log(f"Próximo ciclo em {minutes:g} min")
+                self.log(tr("Próximo ciclo em {minutes} min", minutes=f"{minutes:g}"))
                 self.next_run = time.monotonic() + minutes * 60
                 game.sleep(minutes * 60)
         except Stop:
-            self.log("Desligado")
+            self.log(tr("Desligado"))
 
 
 if __name__ == "__main__":
