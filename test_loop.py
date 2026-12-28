@@ -184,7 +184,12 @@ def inventory_game(items, used, dry=False, broken={}, rules=None):
         return (0, 0)
     g.select_tab, g.scroll, g.sleep = select, lambda *a: None, lambda s: None
     g.window, g.park = lambda title, button: (0, 0), lambda point: None
-    g.read_item = lambda anchor, point: items[cells.index(point)]
+    g.clicked, g.hovered = [], []
+    g.click, g.point_at = lambda point, **k: g.clicked.append(point), lambda point: None
+    def read(anchor, point):
+        g.hovered.append(cells.index(point))
+        return items[cells.index(point)]
+    g.read_item = read
     g.stash_used = lambda stash: state["used"][state["tab"]]
     def send(point):
         state["sent"].append(cells.index(point)); state["used"][state["tab"]] += 1
@@ -210,6 +215,11 @@ g, sent = inventory_game([("unknown",)], 0)
 assert sent == [] and g.pending == {2}, g.pending
 g, sent = inventory_game([bow], 0, dry=True)
 assert sent == [], sent
+
+assert g.clicked == [b.Game.at((100, 900), b.INV_SORT)], g.clicked  # ordena antes de ler
+# borda de grau que nenhum baú quer: nem abre o balão
+g, sent = inventory_game([bow], 0, rules={1: (set(), {5})})
+assert sent == [] and g.hovered == [], g.hovered
 
 # varredura falha fechada: sem espaços à vista, nada de seguir para a síntese
 for name, value in (("inventory_cells", lambda img, anchor: []), ("inventory_shown", lambda img, anchor: False)):

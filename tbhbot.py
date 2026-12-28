@@ -44,6 +44,7 @@ STASH_SLOTS = [(-181 + 60 * c, 151 + 60 * r) for r in range(7) for c in range(7)
 INV_COLUMNS = [4 + 60 * c for c in range(7)]
 INV_TOP, INV_BOTTOM, INV_MIDDLE, INV_AWAY = -281, -99, (184, -192), (184, -560)
 INV_TAB = (25, -71)
+INV_SORT = (90, -70)  # botão de ordenar os itens, na aba Inventário
 SLOTS = [(dx, dy) for dy in (192, 252, 312) for dx in (-59, 1, 61)]
 MIDDLE = SLOTS[4]
 SET_TAB_EQUIP, SET_SAVE, SET_CLOSE, SET_EXCLUDE_UNIQUE = (-170, 63), (136, 577), (189, 0), (45, 517)
@@ -442,6 +443,8 @@ class Game:
             raise Abort("abra a janela HERO (tecla Tab) no jogo")
         if not inventory_shown(self.grab(), anchor):
             raise Abort("abra a aba Inventário na janela HERO")
+        self.click(self.at(anchor, INV_SORT), wait=1.0)  # ordena por raridade; não move nada para fora
+        self.point_at(self.at(anchor, INV_AWAY))
         self.scroll(anchor, 30)
         previous, full, still, current = None, set(), 0, None
         for _ in range(60):  # shortcut: teto de rolagens, muito além do maior inventário visto
@@ -455,9 +458,11 @@ class Game:
                 look = patch(img, *point, 22).tobytes()
                 if look in self.ignored:
                     continue
+                color = slot_grade(img, *point)
+                if color and not gear.wanted_grade(self.gear_rules, GRADES.index(color)):
+                    continue  # a cor da borda basta: nem precisa abrir o balão
                 result = self.read_item(anchor, point)
                 if result[0] == "unknown":
-                    color = slot_grade(img, *point)
                     grade = GRADES.index(color) if color else -1
                     if grade < 0 or gear.wanted_grade(self.gear_rules, grade):
                         self.pending.add(grade)
