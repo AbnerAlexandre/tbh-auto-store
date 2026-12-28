@@ -6,7 +6,7 @@
 
 [Português](README.md) · [English](README.en.md)
 
-<img src="docs/janela.png" alt="TBH Bot Start tab" width="300"> <img src="docs/janela_funcoes.png" alt="Functions tab" width="300"> <img src="docs/janela_baus.png" alt="Item stashes tab" width="300"> <img src="docs/janela_resumo.png" alt="Summary tab" width="300">
+<img src="docs/en_janela.png" alt="TBH Bot Start tab" width="300"> <img src="docs/en_janela_funcoes.png" alt="Functions tab" width="300"> <img src="docs/en_janela_baus.png" alt="Item stashes tab" width="300"> <img src="docs/en_janela_resumo.png" alt="Summary tab" width="300">
 
 ![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6)
 ![Python](https://img.shields.io/badge/Python-3.14-3776AB)
@@ -25,6 +25,8 @@ The window has four tabs: **Início** (start: interval, what runs in the cycle, 
 The bot's window and the game screenshots are in Portuguese.
 
 ## What it does
+
+The window and the log work in **Portuguese** or **English**: use the **PT / EN** buttons at the top while the bot is off. The choice is saved.
 
 ### Opens chests
 

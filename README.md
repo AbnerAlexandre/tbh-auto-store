@@ -24,6 +24,8 @@ A janela tem quatro abas: **Início** (intervalo, o que roda no ciclo, contadore
 
 ## O que faz
 
+A janela e o registro funcionam em **português** ou **inglês**: use os botões **PT / EN** no topo, com o bot desligado. A escolha fica salva.
+
 ### Abre os baús
 
 <img src="docs/baus.png" alt="Balões de baú de estágio e baú comum" width="260">

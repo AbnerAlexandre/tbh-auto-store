@@ -2,6 +2,10 @@
 
 Versões no formato [SemVer](https://semver.org/lang/pt-BR/). Cada uma tem uma tag e uma release com o executável.
 
+## 1.3.0 - ainda não publicado
+
+- Janela e registro em português ou inglês: botões PT / EN no topo; a escolha fica salva.
+
 ## 1.2.0 - 2026-12-28
 
 - A síntese não desmarca mais graus do filtro: um preenchimento com menos de 9 itens encerra.
