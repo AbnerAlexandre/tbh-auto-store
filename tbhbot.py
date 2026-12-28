@@ -2,6 +2,7 @@
 import ctypes
 import json
 import os
+import shutil
 import sys
 import threading
 import time
@@ -428,7 +429,7 @@ class Game:
 
     def store_gear(self, dry_run):
         """Percorre o inventário e guarda o que o jogador marcou."""
-        self.window("stash_title", "btn_stash")
+        self.park(self.window("stash_title", "btn_stash"))  # o realce do botão atrapalha o reconhecimento
         anchor = find(self.grab(), "btn_stash")
         if not anchor:
             raise Abort("abra a janela HERO (tecla Tab) no jogo")
@@ -787,35 +788,52 @@ FONT = "Segoe UI"
 
 
 def load_settings(path):
-    """Escolhas da última vez. O que faltar ou não fizer sentido no arquivo fica no padrão."""
+    """Escolhas da última vez.
+
+    Arquivo ausente: tudo no padrão. Arquivo ilegível ou com valor inválido: o que der para aproveitar volta,
+    a síntese fica desligada (o padrão dela destrói itens) e "problem" vem verdadeiro.
+    """
     settings = {"minutes": "10", "top": 2, "level": 8, "materials": True, "synthesis": True, "gear": False,
-                "gear_count": 7, "gear_first": True, "dry": False, "show": True, "rules": {}}
-    try:
-        with open(path, encoding="utf-8") as f:
-            saved = json.load(f)
-    except (OSError, ValueError):
-        return settings
-    if not isinstance(saved, dict):
-        return settings
+                "gear_count": 7, "gear_first": True, "dry": False, "show": True, "rules": {}, "problem": False}
 
     def whole(value, low, high):
         return type(value) is int and low <= value <= high
 
-    for key, default in settings.items():
-        if isinstance(default, bool) and isinstance(saved.get(key), bool):
-            settings[key] = saved[key]
-    for key, low, high in (("top", 0, len(GRADES) - 1), ("level", 0, len(LEVELS) - 1), ("gear_count", 1, 7)):
-        if whole(saved.get(key), low, high):
-            settings[key] = saved[key]
-    if isinstance(saved.get("minutes"), str) and len(saved["minutes"]) <= 8:
-        settings["minutes"] = saved["minutes"]
-    rules = saved.get("rules")
-    for number, rule in (rules.items() if isinstance(rules, dict) else ()):
-        limits = (len(gear.TYPES), len(gear.ALL_GRADES))
+    try:
+        with open(path, encoding="utf-8-sig") as f:  # o Bloco de Notas pode gravar com BOM
+            saved = json.load(f)
+        if not isinstance(saved, dict) or not isinstance(saved.get("rules", {}), dict):
+            raise ValueError
+    except FileNotFoundError:
+        return settings
+    except (OSError, ValueError):
+        return dict(settings, synthesis=False, problem=True)
+
+    limits = {"top": (0, len(GRADES) - 1), "level": (0, len(LEVELS) - 1), "gear_count": (1, 7)}
+    for key, default in list(settings.items()):
+        if key in ("rules", "problem") or key not in saved:
+            continue
+        value = saved[key]
+        if key in limits:
+            valid = whole(value, *limits[key])
+        elif key == "minutes":
+            valid = isinstance(value, str) and len(value) <= 8
+        else:
+            valid = isinstance(value, type(default))
+        if valid:
+            settings[key] = value
+        else:
+            settings["problem"] = True
+    groups = (len(gear.TYPES), len(gear.ALL_GRADES))
+    for number, rule in saved.get("rules", {}).items():
         if (number in map(str, range(1, 8)) and isinstance(rule, list) and len(rule) == 2
                 and all(isinstance(group, list) and all(whole(i, 0, limit - 1) for i in group)
-                        for group, limit in zip(rule, limits))):
+                        for group, limit in zip(rule, groups))):
             settings["rules"][int(number)] = (set(rule[0]), set(rule[1]))
+        else:
+            settings["problem"] = True
+    if settings["problem"]:
+        settings["synthesis"] = False
     return settings
 
 
@@ -835,6 +853,12 @@ class App:
         self.locked = []  # controles travados enquanto o bot roda
         self.sections = []  # (variável, botão, cartão, título, corpo)
         saved = load_settings(CONFIG)
+        self.can_save = True
+        if saved["problem"]:
+            try:
+                shutil.copyfile(CONFIG, CONFIG + ".bak")
+            except OSError:
+                self.can_save = False  # sem cópia, o arquivo do jogador não é sobrescrito
         self.top, self.level = saved["top"], saved["level"]
         self.minutes = tk.StringVar(value=saved["minutes"])
         self.materials = tk.BooleanVar(value=saved["materials"])
@@ -854,13 +878,20 @@ class App:
         self.status = tk.Label(header, bg=CARD, fg=MUTED, font=(FONT, 10, "bold"), padx=self.px(10), pady=self.px(4))
         self.status.pack(side="right")
 
+        self.button = tk.Button(body, command=self.toggle, relief="flat", bd=0, fg="white", activeforeground="white",
+                                font=(FONT, 14, "bold"), cursor="hand2", pady=self.px(6))
+        self.button.pack(fill="x", pady=(self.px(10), self.px(2)))
+        tk.Label(body, text="ESC liga e desliga, mesmo com outro programa em foco.", bg=BG, fg=MUTED,
+                 font=(FONT, 9)).pack()
+
         bar = tk.Frame(body, bg=BG)
         bar.pack(fill="x", pady=(self.px(10), 0))
         holder = tk.Frame(body, bg=BG)  # as abas ocupam o mesmo lugar: trocar de aba não muda o tamanho
         holder.pack(fill="x")
         self.tabs = {}
         for column, (name, build) in enumerate((("Início", self.build_home), ("Funções", self.build_functions),
-                                                ("Baús de itens", self.build_stashes))):
+                                                ("Baús de itens", self.build_stashes),
+                                                ("Resumo", self.build_summary))):
             button = tk.Button(bar, text=name, command=lambda n=name: self.open_tab(n), relief="flat", bd=0,
                                cursor="hand2", font=(FONT, 10, "bold"), pady=self.px(5))
             button.grid(row=0, column=column, sticky="ew", padx=self.px(1))
@@ -871,13 +902,11 @@ class App:
             self.tabs[name] = (button, page)
         holder.columnconfigure(0, minsize=self.px(430))
 
-        self.button = tk.Button(body, command=self.toggle, relief="flat", bd=0, fg="white", activeforeground="white",
-                                font=(FONT, 14, "bold"), cursor="hand2", pady=self.px(6))
-        self.button.pack(fill="x", pady=(self.px(10), self.px(6)))
-        tk.Label(body, text="ESC liga e desliga, mesmo com outro programa em foco.", bg=BG, fg=MUTED,
-                 font=(FONT, 9)).pack()
         self.open_tab("Início")
         self.refresh()
+        if saved["problem"]:
+            self.log("PAREI: as configurações salvas têm erro. A síntese ficou desligada; confira tudo antes de ligar. "
+                     + ("Cópia do arquivo em tbhbot_config.json.bak" if self.can_save else "O arquivo não foi alterado"))
         self.minutes.trace_add("write", lambda *_: self.save())
         self.esc_down = False
         self.poll_esc()
@@ -960,6 +989,8 @@ class App:
                                      lambda i: self.pick("gear_first", i == 0))
         self.when_hint = self.note(body)
 
+
+    def build_summary(self, parent):
         card = self.card(parent, "RESUMO DOS BAÚS")
         self.rule_lines = [tk.Label(card, bg=CARD, font=(FONT, 9), anchor="w", justify="left", wraplength=self.px(400))
                            for _ in range(7)]
@@ -1073,6 +1104,8 @@ class App:
 
     def save(self):
         """Grava as escolhas a cada mudança: fechar o programa de qualquer jeito não perde nada."""
+        if not self.can_save:
+            return
         settings = {"minutes": self.minutes.get(), "top": self.top, "level": self.level,
                     "materials": self.materials.get(), "synthesis": self.synthesis.get(), "gear": self.gear.get(),
                     "gear_count": self.gear_count, "gear_first": self.gear_first, "dry": self.dry.get(),
@@ -1081,6 +1114,8 @@ class App:
         try:
             with open(CONFIG + ".tmp", "w", encoding="utf-8") as f:
                 json.dump(settings, f, indent=1)
+                f.flush()
+                os.fsync(f.fileno())  # queda de energia não deixa um arquivo vazio no lugar
             os.replace(CONFIG + ".tmp", CONFIG)  # nunca deixa o arquivo pela metade
         except OSError:
             pass  # pasta sem permissão de escrita: vale só para esta vez

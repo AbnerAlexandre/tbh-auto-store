@@ -99,8 +99,10 @@ def describe(rule):
     types, grades = rule
     if not types and not grades:
         return "não recebe nada"
-    return ((", ".join(TYPES[i][0] for i in sorted(types)) or "qualquer peça") + " · "
-            + (", ".join(ALL_GRADES[i] for i in sorted(grades)) or "qualquer raridade"))
+    pieces = ("qualquer peça" if len(types) in (0, len(TYPES)) else ", ".join(TYPES[i][0] for i in sorted(types)))
+    rarities = ("qualquer raridade" if len(grades) in (0, len(ALL_GRADES))
+                else ", ".join(ALL_GRADES[i] for i in sorted(grades)))
+    return f"{pieces} · {rarities}"
 
 
 def stash_tabs(img, title):

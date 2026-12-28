@@ -116,5 +116,19 @@ for text in ("{quebrado", "[1]", json.dumps({"top": 99, "level": True, "gear": "
         f.write(text)
     s = b.load_settings(b.CONFIG)
     assert (s["top"], s["level"], s["gear"], s["minutes"], s["rules"]) == (2, 8, False, "10", {}), s
+    assert s["problem"] and not s["synthesis"], s
+# uma regra estragada: as outras voltam, a síntese fica desligada e o arquivo original fica em .bak
+broken = json.dumps({"synthesis": True, "gear": True, "rules": {"1": [[0], []], "2": [[99], []]}})
+with open(b.CONFIG, "w", encoding="utf-8-sig") as f:
+    f.write(broken)
+root = tk.Tk(); root.withdraw()
+app = b.App(root)
+assert not app.synthesis.get() and app.gear.get() and app.active_rules() == {1: ({0}, set())}
+root.destroy()
+with open(b.CONFIG + ".bak", encoding="utf-8-sig") as f:
+    assert f.read() == broken
+os.remove(b.CONFIG + ".bak")
+missing = b.load_settings("dev/nao_existe.json")
+assert missing["synthesis"] and not missing["problem"]
 os.remove(b.CONFIG)
 print("OK")

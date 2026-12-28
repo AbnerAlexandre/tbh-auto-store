@@ -183,7 +183,7 @@ def inventory_game(items, used, dry=False, broken={}, rules=None):
         state["tab"] = number
         return (0, 0)
     g.select_tab, g.scroll, g.sleep = select, lambda *a: None, lambda s: None
-    g.window = lambda title, button: (0, 0)
+    g.window, g.park = lambda title, button: (0, 0), lambda point: None
     g.read_item = lambda anchor, point: items[cells.index(point)]
     g.stash_used = lambda stash: state["used"][state["tab"]]
     def send(point):
