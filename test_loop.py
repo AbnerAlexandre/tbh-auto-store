@@ -50,16 +50,16 @@ g.synthesize(cube, 2, False); g.synthesize(cube, 2, False)
 assert st["crafts"] == ["Comum"] * 3 + ["Raro"] and st["saves"] == 1, st  # nunca passa de Raro, filtro 1 vez
 g, cube, st = fake_game({"Comum": 5, "Incomum": 9, "Lendário": 9})
 g.synthesize(cube, 2, False)
-assert st["crafts"] == ["Incomum"] and st["saves"] == 2, st  # sobra de Comum: desmarca e sobe
+assert st["crafts"] == [] and st["saves"] == 1 and st["slots"] == [], st  # incompleto: acabou, o filtro não muda
 # jogo pulou de nível: devolve e encerra sem fundir nem dar erro
 g, cube, st = fake_game({"Incomum": 9})
 st["jumped"] = True
 g.synthesize(cube, 3, False)
 assert st["crafts"] == [] and st["reselected"], st  # volta ao nível escolhido
-# sobra em vários graus: sobe um por um até o escolhido
-g, cube, st = fake_game({"Comum": 5, "Incomum": 20, "Raro": 3, "Lendário": 9, "Imortal": 9})
+# um a um até o preenchimento vir faltando item
+g, cube, st = fake_game({"Incomum": 20, "Raro": 9})
 g.synthesize(cube, 3, False)
-assert st["crafts"] == ["Incomum", "Incomum", "Lendário"], st
+assert st["crafts"] == ["Incomum", "Incomum"] and st["saves"] == 1, st
 g, cube, st = fake_game({"Comum": 18})
 g.synthesize(cube, 2, True)
 assert st["crafts"] == [], st  # simulação não funde
@@ -244,6 +244,21 @@ g, sent = inventory_game([("equip", 0, 2)], {1: 49, 4: 0}, rules=rules)
 assert g.where == [4] and not g.pending, (g.where, g.pending)
 g, sent = inventory_game([("equip", 0, 2)], 49, rules=rules)
 assert sent == [] and g.pending == {2}, g.pending
+
+# cubo em Contínuo: volta para Único antes de mexer em nível, filtro ou preenchimento
+g = b.Game(threading.Event(), lambda m: None)
+order, mode = [], {"single": False}
+def press(point, right=False, wait=0):
+    order.append("modo" if point == b.CUBE_MODE else "outro"); mode["single"] = True
+g.click, g.grab, g.park = press, lambda: None, lambda p: None
+g.window = lambda title, button: (0, 0)
+g.select_level = lambda c: order.append("nivel")
+b.slot_filled = lambda img, x, y: False
+b.equipment_mode = lambda img: True
+b.find = lambda img, name: (1, 1) if name == "sintese" else None
+b.single_mode = lambda img, c: mode["single"]
+g.prepare_cube()
+assert order == ["modo", "nivel"], order
 
 # sem permissão não aperta Tab; com permissão aperta até a HERO aparecer
 g = b.Game(threading.Event(), lambda m: None)

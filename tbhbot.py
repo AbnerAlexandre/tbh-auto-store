@@ -37,6 +37,7 @@ LEVELS = ["1~10", "10~20", "15~30", "20~40", "30~50", "40~65", "50~65", "65~80",
 CUBE_AUTOFILL, CUBE_AUTOFILL_ARROW, CUBE_AUTOFILL_EQUIP = (-99, 399), (7, 399), (-75, 446)
 CUBE_CRAFT, CUBE_RETURN, CUBE_GEAR = (109, 399), (-109, 322), (11, 455)
 CUBE_UNIQUE_KNOB_OFF = (56, 456)
+CUBE_MODE = (110, 456)  # chave Único/Contínuo
 CUBE_BAG = (-138, 454)  # incluir ou não os itens do baú no preenchimento
 STASH_SLOTS = [(-181 + 60 * c, 151 + 60 * r) for r in range(7) for c in range(7)]
 # Inventário, a partir do botão do baú no HERO.
@@ -87,6 +88,11 @@ def equipment_mode(img):
         return False
     sword = load("autofill")[:, :29]
     return cv2.minMaxLoc(cv2.matchTemplate(img, sword, cv2.TM_CCOEFF_NORMED))[1] >= 0.90
+
+
+def single_mode(img, cube):
+    """A chave do cubo está em "Único" (bolinha à esquerda)."""
+    return patch(img, cube[0] + CUBE_UNIQUE_KNOB_OFF[0], cube[1] + CUBE_UNIQUE_KNOB_OFF[1], 6).mean() >= 110
 
 
 def read_level(img, cube):
@@ -522,6 +528,13 @@ class Game:
             self.park(cube)
             if not find(self.grab(), "sintese"):
                 raise Abort("não consegui selecionar Síntese no cubo")
+        # Antes de qualquer outro clique: no Contínuo o botão de produzir fica aceso com o cubo vazio,
+        # e um clique perdido (lista de níveis que não abre) fundiria em lote.
+        if not single_mode(self.grab(), cube):  # o bot só funde um a um
+            self.click(self.at(cube, CUBE_MODE))
+            self.park(cube)
+            if not single_mode(self.grab(), cube):
+                raise Abort("não consegui mudar o cubo de Contínuo para Único")
         if any(slot_filled(self.grab(), *self.at(cube, s)) for s in SLOTS):  # sobra de ciclo interrompido
             self.click(self.at(cube, CUBE_RETURN))  # devolve ao inventário, não destrói
             if self.filled(cube)[1]:
@@ -535,10 +548,6 @@ class Game:
             self.park(cube)
             if not equipment_mode(self.grab()):
                 raise Abort("preenchimento automático não está em Equipamento")
-        img = self.grab()
-        knob = patch(img, *self.at(cube, CUBE_UNIQUE_KNOB_OFF), 6)
-        if knob.mean() < 110:
-            raise Abort('desligue a opção "Único" do cubo')
         return cube
 
     def select_level(self, cube):
@@ -610,7 +619,7 @@ class Game:
                 or not find(img, "sintese")
                 or read_level(img, cube) != self.level
                 or not equipment_mode(img)
-                or patch(img, *self.at(cube, CUBE_UNIQUE_KNOB_OFF), 6).mean() < 110
+                or not single_mode(img, cube)
                 or (self.gear and not stash_excluded(img, cube))):
             raise Abort("o cubo mudou durante o ciclo: nada foi fundido")
 
@@ -645,6 +654,7 @@ class Game:
         """
         wanted = [i <= top and not (i == 4 and self.level == 0) for i in range(9)]  # Lv1~10 não tem Imortal
         self.set_filter(cube, wanted)
+        allowed = {g for g, on in zip(GRADES, wanted) if on}
         for _ in range(500):
             self.click(self.at(cube, CUBE_AUTOFILL), wait=1.0)
             img, full = self.filled(cube)
@@ -658,19 +668,11 @@ class Game:
                 self.log(NO_ITEMS)
                 return
             grades = {slot_grade(img, *p) for p in full}
-            allowed = {g for g, on in zip(GRADES, wanted) if on}
             known = len(grades) == 1 and grades <= allowed
-            if len(full) < 9:  # incompleto nunca é produzido: não é erro
+            if len(full) < 9:  # preenchimento incompleto: acabaram os itens; o filtro fica como está
                 self.click(self.at(cube, CUBE_RETURN))
-                index = GRADES.index(next(iter(grades))) if known else 8
-                if not any(wanted[index + 1:]):
-                    self.log(NO_ITEMS)
-                    return
-                # A sobra deste grau trava o preenchimento nos graus acima: tira só ele.
-                self.log(f"Sobraram {len(full)} {GRADES[index]}; passando ao grau seguinte")
-                wanted = [on and i != index for i, on in enumerate(wanted)]
-                self.set_filter(cube, wanted)
-                continue
+                self.log(NO_ITEMS)
+                return
             if not known:
                 self.click(self.at(cube, CUBE_RETURN))
                 raise Abort("item fora da raridade permitida no cubo: nada foi fundido")
