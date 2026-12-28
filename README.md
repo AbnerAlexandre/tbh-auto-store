@@ -2,11 +2,11 @@
 
 # tbh-auto-store
 
-**Deixa as tarefas repetitivas do _TBH: Task Bar Hero_ no automático: abrir baús, guardar materiais e sintetizar no cubo.**
+**Deixa as tarefas repetitivas do _TBH: Task Bar Hero_ no automático: abrir baús, guardar materiais e equipamentos e sintetizar no cubo.**
 
 [Português](README.md) · [English](README.en.md)
 
-<img src="docs/janela.png" alt="Janela do TBH Bot" width="420">
+<img src="docs/janela.png" alt="Janela do TBH Bot" width="640">
 
 ![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6)
 ![Python](https://img.shields.io/badge/Python-3.14-3776AB)
@@ -18,7 +18,7 @@
 
 ---
 
-No _Task Bar Hero_ os baús caem o tempo todo, o inventário enche e a síntese no cubo vira uma repetição de cliques. O programa faz esse ciclo sozinho no intervalo que você escolher.
+No _Task Bar Hero_ os baús caem o tempo todo, o inventário enche e a síntese no cubo vira uma repetição de cliques. O programa faz esse ciclo sozinho no intervalo que você escolher. Só abrir baús é fixo: cada outra função tem seu botão **LIGADO/DESLIGADO**, e o quadro **Neste ciclo** mostra o que vai rodar.
 
 ## O que faz
 
@@ -28,17 +28,29 @@ No _Task Bar Hero_ os baús caem o tempo todo, o inventário enche e a síntese 
 
 Clica com o botão direito nos balões de baú, de estágio e comum, inclusive os **baús da peste**. Se caírem mais baús durante a síntese, ele volta para abrir.
 
-### Guarda os materiais
+### Guarda os materiais (opcional)
 
 <img src="docs/stash.png" alt="Stash na aba de materiais" width="340">
 
-Abre a stash na aba de materiais (ícone de bigorna) e clica em **Guardar Tudo**.
+Abre a stash na aba de materiais (ícone de bigorna) e clica em **Guardar Tudo**. Essa aba vem em uma **DLC paga**: a opção começa ligada, desligue se você não tiver.
 
-### Sintetiza no cubo
+### Sintetiza no cubo (opcional)
 
 <img src="docs/sintese.png" alt="Cubo com 9 itens para síntese" width="340">
 
 Abre o cubo em **Síntese** no nível que você escolher (de Lv1~10 a Lv80~90), usa o **Preenchimento automático**, produz e retira o item criado, até não haver mais 9 itens do mesmo grau. Se o jogo trocar de nível sozinho, ele devolve os itens e volta ao seu.
+
+### Guarda equipamentos (opcional, começa desligado)
+
+Envia para um baú numerado as peças que você marcar:
+
+- **Baús que você tem:** a quantidade muda com runas e DLCs. No primeiro ciclo o programa conta as abas e **desliga** se não bater.
+- **Baú de destino:** um dos seus, com 49 espaços. Cheio, o resto fica no inventário.
+- **Peças:** arma principal, arma secundária, capacete, armadura, luvas, botas, amuleto, brinco, anel e braçadeira.
+- **Raridades:** de Comum a Cósmico.
+- **Quando:** **antes** da síntese (o marcado nunca é fundido) ou **depois** (funde primeiro e guarda o que sobrar).
+
+Ele passa o cursor em cada item do inventário, lê o balão com o OCR do próprio Windows e usa **Ctrl + clique direito** para guardar. Com essa função ligada, o cubo fica em **Excluir itens do baú**, para o preenchimento não pegar o que foi guardado.
 
 ### Respeita a raridade que você escolher
 
@@ -50,7 +62,7 @@ Você escolhe o grau máximo (Comum, Incomum, Raro, Lendário ou Imortal) e o pr
 
 - **Temporizador:** repete no intervalo definido em minutos.
 - **ESC** liga e desliga, mesmo com outro programa em foco.
-- **Simular:** faz o ciclo sem produzir nada no cubo (ainda abre baús e guarda materiais).
+- **Simular:** não funde nem move equipamento; só avisa o que faria. Ainda abre baús e guarda materiais.
 - **Jogo escondido:** com a caixinha marcada, traz o jogo para a frente, reabre a janela HERO com Tab e devolve o foco depois.
 - **Registro:** tudo fica em `tbhbot.log`, e a última falha gera `tbhbot_erro.png`, ao lado do programa.
 
@@ -74,21 +86,25 @@ python -m venv .venv
 ```
 
 ```powershell
-.venv\Scripts\pyinstaller --onefile --noconsole --name TBHBot --add-data "templates;templates" tbhbot.py
+.venv\Scripts\pyinstaller --onefile --noconsole --name TBHBot --add-data "templates;templates" --add-data "ocr.ps1;." tbhbot.py
 ```
 
 2. Abra o jogo.
 3. Abra `dist\TBHBot.exe`.
-4. Escolha o intervalo e a raridade máxima. Na primeira vez, marque **Simular** e acompanhe.
+4. Ligue só o que quiser usar e configure. Na primeira vez, marque **Simular** e acompanhe.
 5. Clique em **LIGAR** ou aperte **ESC**. O ciclo começa em 5 segundos.
 
-> **Atenção:** a síntese destrói os itens usados e não tem volta. O programa muda o filtro de preenchimento automático do jogo e não restaura o anterior. Enquanto trabalha, ele usa o mouse e o teclado.
+> **Atenção:** a síntese destrói os itens usados e não tem volta. O programa muda o filtro de preenchimento automático do jogo e não restaura o anterior. Enquanto trabalha, ele usa o mouse e o teclado. As escolhas da janela não são salvas ao fechar.
 
 ## Se não funcionar
 
 - **"abra a janela HERO (tecla Tab) no jogo":** abra a janela HERO ou marque a caixinha de abrir o jogo.
 - **"outra janela está na frente do jogo":** marque a caixinha ou deixe o jogo à mostra.
 - **"o mouse foi movido durante um clique":** o ciclo parou para não clicar no lugar errado; ele tenta de novo no próximo.
+- **"você informou N baús, mas o jogo mostra M":** ajuste **Baús numerados que você tem** e ligue de novo.
+- **"Não consegui ler um item":** deixe a janela de informações do item visível no jogo (tecla Z). Ele fica no inventário.
+- **"Não vou fundir: há item marcado...":** o baú escolhido está cheio ou um item não foi lido. Libere espaço ou troque de baú.
+- **"não consegui usar o OCR do Windows":** instale o reconhecimento de texto em português nas configurações de idioma do Windows.
 - **Não reconhece botões ou baús:** recorte os modelos de `templates/` na sua resolução.
 - **"item fora da raridade permitida no cubo":** nada foi produzido; confira `tbhbot_erro.png`.
 
