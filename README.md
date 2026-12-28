@@ -6,7 +6,7 @@
 
 [Português](README.md) · [English](README.en.md)
 
-<img src="docs/janela.png" alt="Aba Início do TBH Bot" width="300"> <img src="docs/janela_funcoes.png" alt="Aba Funções" width="300"> <img src="docs/janela_baus.png" alt="Aba Baús de itens" width="300">
+<img src="docs/janela.png" alt="Aba Início do TBH Bot" width="300"> <img src="docs/janela_funcoes.png" alt="Aba Funções" width="300"> <img src="docs/janela_baus.png" alt="Aba Baús de itens" width="300"> <img src="docs/janela_resumo.png" alt="Aba Resumo" width="300">
 
 ![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6)
 ![Python](https://img.shields.io/badge/Python-3.14-3776AB)
@@ -20,7 +20,7 @@
 
 No _Task Bar Hero_ os baús caem o tempo todo, o inventário enche e a síntese no cubo vira uma repetição de cliques. O programa faz esse ciclo sozinho no intervalo que você escolher. Só abrir baús é fixo: cada outra função tem seu botão **LIGADO/DESLIGADO**.
 
-A janela tem três abas: **Início** (intervalo, o que roda no ciclo, contadores e registro), **Funções** (materiais, síntese e opções) e **Baús de itens**. As escolhas são salvas em `tbhbot_config.json`, ao lado do programa, e voltam na próxima abertura.
+A janela tem quatro abas: **Início** (intervalo, o que roda no ciclo, contadores e registro), **Funções** (materiais, síntese e opções) **Baús de itens** e **Resumo** (a regra de cada baú). As escolhas são salvas em `tbhbot_config.json`, ao lado do programa, e voltam na próxima abertura. Se o arquivo estiver com erro, o bot avisa no registro, desliga a síntese e guarda uma cópia em `tbhbot_config.json.bak`.
 
 ## O que faz
 

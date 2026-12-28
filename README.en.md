@@ -6,7 +6,7 @@
 
 [Português](README.md) · [English](README.en.md)
 
-<img src="docs/janela.png" alt="TBH Bot Start tab" width="300"> <img src="docs/janela_funcoes.png" alt="Functions tab" width="300"> <img src="docs/janela_baus.png" alt="Item stashes tab" width="300">
+<img src="docs/janela.png" alt="TBH Bot Start tab" width="300"> <img src="docs/janela_funcoes.png" alt="Functions tab" width="300"> <img src="docs/janela_baus.png" alt="Item stashes tab" width="300"> <img src="docs/janela_resumo.png" alt="Summary tab" width="300">
 
 ![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D6)
 ![Python](https://img.shields.io/badge/Python-3.14-3776AB)
@@ -20,7 +20,7 @@
 
 In _Task Bar Hero_ chests keep dropping, the inventory fills up and cube synthesis turns into endless clicking. This program runs that cycle on its own at the interval you choose. Only opening chests is fixed: every other function has its own **on/off** switch.
 
-The window has three tabs: **Início** (start: interval, what runs in the cycle, counters and log), **Funções** (materials, synthesis and options) and **Baús de itens** (item stashes). Your choices are saved to `tbhbot_config.json`, next to the program, and come back the next time.
+The window has four tabs: **Início** (start: interval, what runs in the cycle, counters and log), **Funções** (materials, synthesis and options) **Baús de itens** (item stashes) and **Resumo** (summary of each stash rule). Your choices are saved to `tbhbot_config.json`, next to the program, and come back the next time. If the file has an error, the bot says so in the log, turns synthesis off and keeps a copy in `tbhbot_config.json.bak`.
 
 The bot's window and the game screenshots are in Portuguese.
 
