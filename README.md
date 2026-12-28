@@ -78,6 +78,8 @@ Você escolhe o grau máximo (Comum, Incomum, Raro, Lendário ou Imortal) e o pr
 
 ## Como usar
 
+Para só usar, baixe o `.exe` da [última release](https://github.com/AbnerAlexandre/tbh-auto-store/releases/latest) e siga do passo 2 (abra o arquivo baixado no passo 3). O que mudou em cada versão está no [CHANGELOG](CHANGELOG.md).
+
 1. Instale o Python e gere o executável:
 
 ```powershell

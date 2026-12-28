@@ -22,6 +22,7 @@ ctypes.windll.shcore.SetProcessDpiAwareness(2)
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 GAME_TITLE = "TaskBarHero"
+VERSION = "1.1.0"  # igual à tag e à release no GitHub; o que mudou está no CHANGELOG.md
 HOME = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__))
 LOG = os.path.join(HOME, "tbhbot.log")
 ERROR_SHOT = os.path.join(HOME, "tbhbot_erro.png")  # tela do jogo na última parada
@@ -848,7 +849,7 @@ class App:
         self.next_run = None
         self.asking = False
         self.k = root.winfo_fpixels("1i") / 96  # escala do monitor
-        root.title("TBH Bot")
+        root.title(f"TBH Bot {VERSION}")
         root.configure(bg=BG)
         root.resizable(False, False)
         root.attributes("-topmost", True)

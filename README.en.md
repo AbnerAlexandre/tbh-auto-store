@@ -80,6 +80,8 @@ You pick the highest grade (Common, Uncommon, Rare, Legendary or Immortal) and t
 
 ## How to use
 
+To just use it, download the `.exe` from the [latest release](https://github.com/AbnerAlexandre/tbh-auto-store/releases/latest) and follow from step 2 (run the downloaded file in step 3). Changes per version are in the [CHANGELOG](CHANGELOG.md) (Portuguese).
+
 1. Install Python and build the executable:
 
 ```powershell
