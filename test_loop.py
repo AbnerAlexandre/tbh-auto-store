@@ -165,7 +165,7 @@ except b.Fatal as error:
     assert "7" in str(error)
 
 # percorre o inventário: guarda só o tipo e o grau marcados, e para no baú cheio
-def inventory_game(items, used, dry=False, broken={}):
+def inventory_game(items, used, dry=False, broken={}, rules=None):
     g = b.Game(threading.Event(), lambda m: None)
     state = {"used": used, "sent": []}
     frame = np.full((1200, 1200, 3), 50, np.uint8)
@@ -178,20 +178,27 @@ def inventory_game(items, used, dry=False, broken={}):
     b.is_plus = lambda img, x, y: False
     b.find = lambda img, name: (100, 900)
     b.inventory_shown = lambda img, anchor: True
-    g.select_tab, g.scroll, g.sleep = lambda: (0, 0), lambda *a: None, lambda s: None
+    state["used"] = dict(used) if isinstance(used, dict) else {n: used for n in range(1, 8)}
+    def select(number):
+        state["tab"] = number
+        return (0, 0)
+    g.select_tab, g.scroll, g.sleep = select, lambda *a: None, lambda s: None
+    g.window = lambda title, button: (0, 0)
     g.read_item = lambda anchor, point: items[cells.index(point)]
-    g.stash_used = lambda stash: state["used"]
+    g.stash_used = lambda stash: state["used"][state["tab"]]
     def send(point):
-        state["sent"].append(cells.index(point)); state["used"] += 1
+        state["sent"].append(cells.index(point)); state["used"][state["tab"]] += 1
+        state.setdefault("where", []).append(state["tab"])
         x, y = point
         frame[y - 22:y + 22, x - 22:x + 22] = 50  # o item sai do inventário
     g.send_to_stash = send
     g.until = lambda check, seconds=4.0: check()
-    g.gear_types, g.gear_grades = {0}, {2, 3}
+    g.gear_rules = rules or {1: ({0}, {2, 3})}
     b.slot_grade = lambda img, x, y: "Raro"
     for name, value in broken.items():
         setattr(b, name, value)
     g.store_gear(dry)
+    g.where = state.get("where", [])
     return g, state["sent"]
 
 bow = ("equip", 0, 2)
@@ -222,11 +229,21 @@ except b.Abort:
 
 # peça marcada criada pela síntese: para, guarda e só então continua
 g, cube, st = fake_game({"Incomum": 9, "Raro": 8})
-g.gear, g.gear_grades, g.stashes_checked = True, {2}, True
+g.gear, g.gear_rules, g.stashes_checked = True, {1: (set(), {2})}, True
 assert g.synthesize(cube, 2, False) is True and st["crafts"] == ["Incomum"], st
 g, cube, st = fake_game({"Incomum": 9})
-g.gear, g.gear_grades = True, {5}
+g.gear, g.gear_rules = True, {1: ({0}, {5})}
 assert not g.synthesize(cube, 2, False)
+
+# cada baú com a sua regra; baú cheio passa para o próximo que aceita o item
+rules = {1: ({0}, set()), 2: (set(), {7}), 3: ({5}, {2}), 4: ({0}, {2})}
+items = [("equip", 0, 7), ("equip", 3, 7), ("equip", 5, 2), ("equip", 5, 1)]
+g, sent = inventory_game(items, 0, rules=rules)
+assert sent == [0, 1, 2] and g.where == [1, 2, 3], (sent, g.where)
+g, sent = inventory_game([("equip", 0, 2)], {1: 49, 4: 0}, rules=rules)
+assert g.where == [4] and not g.pending, (g.where, g.pending)
+g, sent = inventory_game([("equip", 0, 2)], 49, rules=rules)
+assert sent == [] and g.pending == {2}, g.pending
 
 # sem permissão não aperta Tab; com permissão aperta até a HERO aparecer
 g = b.Game(threading.Event(), lambda m: None)

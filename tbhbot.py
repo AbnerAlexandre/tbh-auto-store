@@ -206,8 +206,8 @@ class Game:
         self.materials = True  # aba de materiais da stash é DLC paga
         self.synthesis = True
         self.gear = False  # guardar equipamentos num baú
-        self.gear_count, self.gear_tab = 7, 1  # baús numerados que o jogador tem e o que recebe
-        self.gear_types, self.gear_grades = set(), set()  # índices em gear.TYPES e gear.ALL_GRADES
+        self.gear_count = 7  # baús numerados que o jogador tem
+        self.gear_rules = {}  # número do baú: (índices em gear.TYPES, índices em gear.ALL_GRADES)
         self.gear_first = True  # guarda antes da síntese: o item marcado nunca é fundido
         self.ocr = gear.Ocr()
         self.stashes_checked = False
@@ -362,13 +362,13 @@ class Game:
             raise Fatal(f"não consegui usar o OCR do Windows: {error}") from None
         self.stashes_checked = True
 
-    def select_tab(self):
+    def select_tab(self, number):
         stash, tabs = self.stash_tabs()
-        if len(tabs) >= self.gear_tab:
-            self.click(tabs[self.gear_tab - 1][0])
+        if len(tabs) >= number:
+            self.click(tabs[number - 1][0])
             stash, tabs = self.stash_tabs()
-        if len(tabs) < self.gear_tab or not tabs[self.gear_tab - 1][1]:
-            raise Abort(f"não consegui selecionar o baú {self.gear_tab}")
+        if len(tabs) < number or not tabs[number - 1][1]:
+            raise Abort(f"não consegui selecionar o baú {number}")
         return stash
 
     def stash_used(self, stash):
@@ -426,14 +426,14 @@ class Game:
 
     def store_gear(self, dry_run):
         """Percorre o inventário e guarda o que o jogador marcou."""
-        stash = self.select_tab()
+        self.window("stash_title", "btn_stash")
         anchor = find(self.grab(), "btn_stash")
         if not anchor:
             raise Abort("abra a janela HERO (tecla Tab) no jogo")
         if not inventory_shown(self.grab(), anchor):
             raise Abort("abra a aba Inventário na janela HERO")
         self.scroll(anchor, 30)
-        previous, full, still = None, False, 0
+        previous, full, still, current = None, set(), 0, None
         for _ in range(60):  # shortcut: teto de rolagens, muito além do maior inventário visto
             img = self.grab()
             cells = inventory_cells(img, anchor)
@@ -449,30 +449,37 @@ class Game:
                 if result[0] == "unknown":
                     color = slot_grade(img, *point)
                     grade = GRADES.index(color) if color else -1
-                    if grade < 0 or grade in self.gear_grades:
+                    if grade < 0 or gear.wanted_grade(self.gear_rules, grade):
                         self.pending.add(grade)
                         self.log("Não consegui ler um item; ele fica no inventário")
                     continue
-                if result[0] != "equip" or result[1] not in self.gear_types or result[2] not in self.gear_grades:
+                tabs = gear.targets(self.gear_rules, *result[1:]) if result[0] == "equip" else []
+                if not tabs:
                     self.ignored.add(look)
                     continue
                 name = f"{gear.TYPES[result[1]][0]} {gear.ALL_GRADES[result[2]]}"
                 if dry_run:
-                    self.log(f"Simulação: guardaria {name} no baú {self.gear_tab}")
+                    self.log(f"Simulação: guardaria {name} no baú {tabs[0]}")
                     self.ignored.add(look)  # o item continua lá: não anunciar duas vezes
                     continue
-                used = self.stash_used(stash)
-                if used >= gear.CAPACITY:
-                    self.pending.add(result[2])
-                    if not full:
-                        self.log(f"Baú {self.gear_tab} cheio ({gear.CAPACITY} itens): o resto fica no inventário")
-                    full = True
-                    continue
-                self.send_to_stash(point)
-                if not self.until(lambda: self.stash_used(stash) == used + 1, 3):
-                    raise Abort(f"o item não foi para o baú {self.gear_tab}")
-                self.stored += 1
-                self.log(f"Guardado no baú {self.gear_tab}: {name} ({used + 1}/{gear.CAPACITY})")
+                for tab in tabs:
+                    if tab in full:
+                        continue
+                    if tab != current:
+                        stash, current = self.select_tab(tab), tab
+                    used = self.stash_used(stash)
+                    if used >= gear.CAPACITY:
+                        full.add(tab)
+                        self.log(f"Baú {tab} cheio ({gear.CAPACITY} itens)")
+                        continue
+                    self.send_to_stash(point)
+                    if not self.until(lambda: self.stash_used(stash) == used + 1, 3):
+                        raise Abort(f"o item não foi para o baú {tab}")
+                    self.stored += 1
+                    self.log(f"Guardado no baú {tab}: {name} ({used + 1}/{gear.CAPACITY})")
+                    break
+                else:
+                    self.pending.add(result[2])  # todos os baús que o aceitam estão cheios
             img = self.grab()
             cells = inventory_cells(img, anchor)
             view = img[anchor[1] + INV_TOP:anchor[1] + INV_BOTTOM, anchor[0] - 23:anchor[0] + INV_COLUMNS[-1] + 28]
@@ -678,7 +685,7 @@ class Game:
             self.fusions += 1
             self.log(f"Fundido: 9 {grade}")
             made = GRADES.index(grade) + 1
-            if self.gear and self.gear_first and made <= top and made in self.gear_grades:
+            if self.gear and self.gear_first and made <= top and gear.wanted_grade(self.gear_rules, made):
                 return True
 
     def ensure_hero(self):
@@ -793,13 +800,13 @@ class App:
         root.resizable(False, False)
         root.attributes("-topmost", True)
         self.locked = []  # controles travados enquanto o bot roda
-        self.sections = []  # (variável, botão, cartão, corpo)
+        self.sections = []  # (variável, botão, cartão, título, corpo)
         self.minutes = tk.StringVar(value="10")
         self.materials = tk.BooleanVar(value=True)
         self.synthesis = tk.BooleanVar(value=True)
         self.gear = tk.BooleanVar(value=False)
-        self.gear_count, self.gear_tab = 7, 1
-        self.gear_types, self.gear_grades = set(), set()
+        self.gear_count, self.editing = 7, 1
+        self.rules = {n: (set(), set()) for n in range(1, 8)}
         self.gear_first = True
         self.dry = tk.BooleanVar(value=False)
         self.show = tk.BooleanVar(value=True)
@@ -807,56 +814,46 @@ class App:
         body.pack()
 
         header = tk.Frame(body, bg=BG)
-        header.grid(row=0, column=0, columnspan=2, sticky="ew")
+        header.pack(fill="x")
         tk.Label(header, text="TBH Bot", bg=BG, fg=GOLD, font=(FONT, 18, "bold")).pack(side="left")
         self.status = tk.Label(header, bg=CARD, fg=MUTED, font=(FONT, 10, "bold"), padx=self.px(10), pady=self.px(4))
         self.status.pack(side="right")
 
-        left = tk.Frame(body, bg=BG)
-        left.grid(row=1, column=0, sticky="n", padx=(0, self.px(8)))
-        right = tk.Frame(body, bg=BG)
-        right.grid(row=1, column=1, sticky="n", padx=(self.px(8), 0))
-        self.build_functions(left)
-        self.build_control(right)
+        bar = tk.Frame(body, bg=BG)
+        bar.pack(fill="x", pady=(self.px(10), 0))
+        holder = tk.Frame(body, bg=BG)  # as abas ocupam o mesmo lugar: trocar de aba não muda o tamanho
+        holder.pack(fill="x")
+        self.tabs = {}
+        for column, (name, build) in enumerate((("Início", self.build_home), ("Funções", self.build_functions),
+                                                ("Baús de itens", self.build_stashes))):
+            button = tk.Button(bar, text=name, command=lambda n=name: self.open_tab(n), relief="flat", bd=0,
+                               cursor="hand2", font=(FONT, 10, "bold"), pady=self.px(5))
+            button.grid(row=0, column=column, sticky="ew", padx=self.px(1))
+            bar.columnconfigure(column, weight=1, uniform="tab")
+            page = tk.Frame(holder, bg=BG)
+            page.grid(row=0, column=0, sticky="nsew")
+            build(page)
+            self.tabs[name] = (button, page)
+        holder.columnconfigure(0, minsize=self.px(430))
+
+        self.button = tk.Button(body, command=self.toggle, relief="flat", bd=0, fg="white", activeforeground="white",
+                                font=(FONT, 14, "bold"), cursor="hand2", pady=self.px(6))
+        self.button.pack(fill="x", pady=(self.px(10), self.px(6)))
+        tk.Label(body, text="ESC liga e desliga, mesmo com outro programa em foco.", bg=BG, fg=MUTED,
+                 font=(FONT, 9)).pack()
+        self.open_tab("Início")
         self.refresh()
         self.esc_down = False
         self.poll_esc()
         self.tick()
 
-    def build_functions(self, parent):
-        self.section(parent, "Abrir baús", None, "De estágio, comuns e da peste.")
-        self.section(parent, "Guardar materiais", self.materials, "Aba da bigorna (DLC). Desligue se você não tem.")
+    def open_tab(self, name):
+        for other, (button, page) in self.tabs.items():
+            on = other == name
+            button.configure(bg=CARD if on else BG, fg=GOLD if on else MUTED, activebackground=CARD, activeforeground=GOLD)
+        self.tabs[name][1].tkraise()
 
-        body = self.section(parent, "Fazer a síntese", self.synthesis, None)
-        self.label(body, "Nível")
-        self.level_chips = self.chips(body, LEVELS, 5, self.choose_level)
-        self.label(body, "Fundir até a raridade")
-        self.grade_chips = self.chips(body, GRADES, 5, self.choose)
-        self.hint = tk.Label(body, bg=CARD, fg=MUTED, font=(FONT, 9), anchor="w", justify="left", wraplength=self.px(380))
-        self.hint.pack(fill="x", pady=(self.px(4), 0))
-
-        body = self.section(parent, "Guardar equipamentos", self.gear, None)
-        row = tk.Frame(body, bg=CARD)
-        row.pack(fill="x")
-        tk.Label(row, text="Baús numerados que você tem", bg=CARD, fg=TEXT, font=(FONT, 9)).pack(side="left")
-        self.chip(row, "+", lambda: self.count_tabs(1)).pack(side="right")
-        self.count_label = tk.Label(row, bg=CARD, fg=TEXT, width=3, font=(FONT, 12, "bold"))
-        self.count_label.pack(side="right")
-        self.chip(row, "−", lambda: self.count_tabs(-1)).pack(side="right")
-        self.label(body, "Guardar no baú número")
-        self.tab_chips = self.chips(body, [str(n) for n in range(1, 8)], 7, lambda i: self.pick("gear_tab", i + 1))
-        self.label(body, "Que peças guardar")
-        self.type_chips = self.chips(body, [name for name, _ in gear.TYPES], 3, lambda i: self.flip(self.gear_types, i))
-        self.label(body, "De quais raridades")
-        self.rarity_chips = self.chips(body, gear.ALL_GRADES, 5, lambda i: self.flip(self.gear_grades, i))
-        self.label(body, "Quando guardar")
-        self.when_chips = self.chips(body, ["Antes da síntese", "Depois da síntese"], 2,
-                                     lambda i: self.pick("gear_first", i == 0))
-        self.when_hint = tk.Label(body, bg=CARD, fg=MUTED, font=(FONT, 9), anchor="w", justify="left",
-                                  wraplength=self.px(380))
-        self.when_hint.pack(fill="x", pady=(self.px(4), 0))
-
-    def build_control(self, parent):
+    def build_home(self, parent):
         card = self.card(parent, "REPETIR A CADA")
         row = tk.Frame(card, bg=CARD)
         row.pack(fill="x")
@@ -874,30 +871,69 @@ class App:
         for line in self.summary:
             line.pack(fill="x")
 
-        for text, var in (("Simular (não funde nem guarda equipamento)", self.dry),
-                          ("Abrir o jogo se estiver atrás de outra janela", self.show)):
-            check = tk.Checkbutton(parent, text=text, variable=var, command=self.refresh, bg=BG, fg=TEXT, selectcolor=CARD,
-                                   activebackground=BG, activeforeground=TEXT, font=(FONT, 10), bd=0, highlightthickness=0)
-            check.pack(anchor="w", pady=(self.px(6), 0))
-            self.locked.append(check)
-
-        self.button = tk.Button(parent, command=self.toggle, relief="flat", bd=0, fg="white", activeforeground="white",
-                                font=(FONT, 14, "bold"), cursor="hand2", pady=self.px(6))
-        self.button.pack(fill="x", pady=self.px(10))
-
         row = tk.Frame(parent, bg=BG)
-        row.pack(fill="x")
+        row.pack(fill="x", pady=(self.px(10), 0))
         self.chest_count = self.stat(row, "baús abertos", 0)
         self.stored_count = self.stat(row, "itens guardados", 1)
         self.fusion_count = self.stat(row, "fusões feitas", 2)
 
-        self.text = tk.Text(parent, width=54, height=16, state="disabled", font=("Consolas", 9), bg=CARD, fg=TEXT,
+        self.text = tk.Text(parent, width=54, height=10, state="disabled", font=("Consolas", 9), bg=CARD, fg=TEXT,
                             relief="flat", padx=self.px(8), pady=self.px(6), wrap="word")
-        self.text.pack(fill="x", pady=(self.px(10), self.px(6)))
+        self.text.pack(fill="both", expand=True, pady=(self.px(10), 0))
         for tag, color in (("bad", RED), ("good", GREEN)):
             self.text.tag_configure(tag, foreground=color)
-        tk.Label(parent, text="ESC liga e desliga, mesmo com outro programa em foco.", bg=BG, fg=MUTED,
-                 font=(FONT, 9)).pack()
+
+    def build_functions(self, parent):
+        self.section(parent, "Abrir baús", None, "De estágio, comuns e da peste.")
+        self.section(parent, "Guardar materiais", self.materials, "Aba da bigorna (DLC). Desligue se você não tem.")
+
+        body = self.section(parent, "Fazer a síntese", self.synthesis, None)
+        self.label(body, "Nível")
+        self.level_chips = self.chips(body, LEVELS, 5, self.choose_level)
+        self.label(body, "Fundir até a raridade")
+        self.grade_chips = self.chips(body, GRADES, 5, self.choose)
+        self.hint = self.note(body)
+
+        card = self.card(parent, "OPÇÕES")
+        for text, var in (("Simular (não funde nem guarda equipamento)", self.dry),
+                          ("Abrir o jogo se estiver atrás de outra janela", self.show)):
+            check = tk.Checkbutton(card, text=text, variable=var, command=self.refresh, bg=CARD, fg=TEXT, selectcolor=BG,
+                                   activebackground=CARD, activeforeground=TEXT, font=(FONT, 10), bd=0, highlightthickness=0)
+            check.pack(anchor="w")
+            self.locked.append(check)
+
+    def build_stashes(self, parent):
+        body = self.section(parent, "Guardar equipamentos", self.gear, None)
+        row = tk.Frame(body, bg=CARD)
+        row.pack(fill="x")
+        tk.Label(row, text="Baús numerados que você tem", bg=CARD, fg=TEXT, font=(FONT, 9)).pack(side="left")
+        self.chip(row, "+", lambda: self.count_tabs(1)).pack(side="right")
+        self.count_label = tk.Label(row, bg=CARD, fg=TEXT, width=3, font=(FONT, 12, "bold"))
+        self.count_label.pack(side="right")
+        self.chip(row, "−", lambda: self.count_tabs(-1)).pack(side="right")
+        self.label(body, "Configurar o baú número")
+        self.tab_chips = self.chips(body, [str(n) for n in range(1, 8)], 7, lambda i: self.pick("editing", i + 1))
+        self.rule_label = self.note(body)
+        self.label(body, "Peças")
+        self.type_chips = self.chips(body, [name for name, _ in gear.TYPES], 3, lambda i: self.flip(0, i))
+        self.label(body, "Raridades")
+        self.rarity_chips = self.chips(body, gear.ALL_GRADES, 5, lambda i: self.flip(1, i))
+        self.chip(body, "Limpar este baú", self.clear_rule).pack(anchor="e", pady=(self.px(4), 0))
+        self.label(body, "Quando guardar")
+        self.when_chips = self.chips(body, ["Antes da síntese", "Depois da síntese"], 2,
+                                     lambda i: self.pick("gear_first", i == 0))
+        self.when_hint = self.note(body)
+
+        card = self.card(parent, "RESUMO DOS BAÚS")
+        self.rule_lines = [tk.Label(card, bg=CARD, font=(FONT, 9), anchor="w", justify="left", wraplength=self.px(400))
+                           for _ in range(7)]
+        for line in self.rule_lines:
+            line.pack(fill="x")
+
+    def note(self, parent):
+        note = tk.Label(parent, bg=CARD, fg=MUTED, font=(FONT, 9), anchor="w", justify="left", wraplength=self.px(390))
+        note.pack(fill="x", pady=(self.px(4), 0))
+        return note
 
     # peças visuais
     def px(self, value):
@@ -981,13 +1017,22 @@ class App:
         setattr(self, name, value)
         self.refresh()
 
-    def flip(self, chosen, index):
-        chosen.symmetric_difference_update({index})
+    def flip(self, group, index):
+        self.rules[self.editing][group].symmetric_difference_update({index})
         self.refresh()
+
+    def clear_rule(self):
+        for group in self.rules[self.editing]:
+            group.clear()
+        self.refresh()
+
+    def active_rules(self):
+        """Só os baús que o jogador tem e que recebem alguma coisa."""
+        return {n: (set(t), set(g)) for n, (t, g) in self.rules.items() if n <= self.gear_count and (t or g)}
 
     def count_tabs(self, delta):
         self.gear_count = min(max(self.gear_count + delta, 1), 7)
-        self.gear_tab = min(self.gear_tab, self.gear_count)
+        self.editing = min(self.editing, self.gear_count)
         self.refresh()
 
     def fuse_top(self):
@@ -1017,13 +1062,21 @@ class App:
                             text=("Atenção: vai destruir itens " + " e ".join(GRADES[3:top + 1]) + ".") if risky
                             else f"Funde de Comum até {GRADES[top]}, sem equipamento único.")
         self.count_label.configure(text=str(self.gear_count))
+        active = self.active_rules()
         for i, chip in enumerate(self.tab_chips):
-            self.paint(chip, i + 1 == self.gear_tab)
+            self.paint(chip, i + 1 == self.editing)
+            chip.configure(text=f"{i + 1} •" if i + 1 in active else str(i + 1))
             chip.grid() if i < self.gear_count else chip.grid_remove()
+        types, grades = self.rules[self.editing]
+        self.rule_label.configure(text=f"Baú {self.editing}: {gear.describe((types, grades))}.\n"
+                                       "Nada marcado num grupo vale qualquer um.")
         for i, chip in enumerate(self.type_chips):
-            self.paint(chip, i in self.gear_types)
+            self.paint(chip, i in types)
         for i, chip in enumerate(self.rarity_chips):
-            self.paint(chip, i in self.gear_grades, RARITY_COLORS[i])
+            self.paint(chip, i in grades, RARITY_COLORS[i])
+        for n, line in enumerate(self.rule_lines, 1):
+            line.configure(text=f"Baú {n}: {gear.describe(self.rules[n])}", fg=TEXT if n in active else MUTED)
+            line.pack(fill="x") if n <= self.gear_count else line.pack_forget()
         for i, chip in enumerate(self.when_chips):
             self.paint(chip, (i == 0) == self.gear_first)
         self.when_hint.configure(text="O que estiver marcado é guardado primeiro e não é fundido." if self.gear_first
@@ -1031,19 +1084,17 @@ class App:
                                  fg=MUTED if self.gear_first else GOLD)
         self.refresh_summary()
 
-    def gear_ready(self):
-        return bool(self.gear_types and self.gear_grades)
-
     def refresh_summary(self):
         synthesis, storing = self.synthesis.get(), self.gear.get()
         sim = " (simulação)" if self.dry.get() else ""
         materials = ("Guardar materiais", self.materials.get())
         if not storing:
             gear_line = ("Guardar equipamentos", False)
-        elif self.gear_ready():
-            gear_line = (f"Guardar equipamentos no baú {self.gear_tab}{sim}", True)
+        elif self.active_rules():
+            numbers = ", ".join(map(str, self.active_rules()))
+            gear_line = (f"Guardar equipamentos nos baús {numbers}{sim}", True)
         else:
-            gear_line = ("Guardar equipamentos: escolha peças e raridades", None)
+            gear_line = ("Guardar equipamentos: defina o que vai em cada baú", None)
         fuse = (f"Síntese Lv{LEVELS[self.level]} até {GRADES[self.fuse_top()]}{sim}" if synthesis else "Síntese", synthesis)
         steps = [("Abrir baús", True), materials] + ([gear_line, fuse] if self.gear_first else [fuse, gear_line])
         for line, (text, on) in zip(self.summary, steps):
@@ -1118,8 +1169,9 @@ class App:
         if minutes is None:
             self.log("Minutos inválidos (use de 0,5 a 1440)")
             return
-        if self.gear.get() and not self.gear_ready():
-            self.log("PAREI: escolha que peças e raridades guardar, ou desligue Guardar equipamentos")
+        self.open_tab("Início")  # é onde aparecem o registro e os contadores
+        if self.gear.get() and not self.active_rules():
+            self.log("PAREI: defina o que vai em cada baú, ou desligue Guardar equipamentos")
             return
         top = self.fuse_top()
         if top >= 3 and self.synthesis.get() and not self.dry.get():
@@ -1137,8 +1189,7 @@ class App:
         self.game.level = self.level
         self.game.materials, self.game.synthesis = self.materials.get(), self.synthesis.get()
         self.game.gear, self.game.gear_first = self.gear.get(), self.gear_first
-        self.game.gear_count, self.game.gear_tab = self.gear_count, self.gear_tab
-        self.game.gear_types, self.game.gear_grades = set(self.gear_types), set(self.gear_grades)
+        self.game.gear_count, self.game.gear_rules = self.gear_count, self.active_rules()
         self.worker = threading.Thread(target=self.run, args=(self.game, minutes, self.top, self.dry.get()), daemon=True)
         self.worker.start()
 

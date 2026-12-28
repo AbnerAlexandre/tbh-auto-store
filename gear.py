@@ -83,6 +83,26 @@ def identify(ocr, img, cursor):
     return classify(others + [(gx, gy - 42, text)], cursor)
 
 
+# Regra de um baú: (peças, raridades). Grupo vazio = qualquer; os dois vazios = o baú não recebe nada.
+def targets(rules, kind, grade):
+    """Baús que aceitam o item, do menor número para o maior (o seguinte cobre um baú cheio)."""
+    return [tab for tab, (types, grades) in sorted(rules.items())
+            if (types or grades) and (not types or kind in types) and (not grades or grade in grades)]
+
+
+def wanted_grade(rules, grade):
+    """Algum baú pode querer um item deste grau, seja qual for a peça."""
+    return any((types or grades) and (not grades or grade in grades) for types, grades in rules.values())
+
+
+def describe(rule):
+    types, grades = rule
+    if not types and not grades:
+        return "não recebe nada"
+    return ((", ".join(TYPES[i][0] for i in sorted(types)) or "qualquer peça") + " · "
+            + (", ".join(ALL_GRADES[i] for i in sorted(grades)) or "qualquer raridade"))
+
+
 def stash_tabs(img, title):
     """Abas numeradas do baú, da esquerda para a direita: [(ponto de clique, selecionada)].
 
