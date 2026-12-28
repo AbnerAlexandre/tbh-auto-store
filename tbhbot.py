@@ -14,6 +14,8 @@ import win32con
 import win32gui
 import win32ui
 
+import gear
+
 ctypes.windll.shcore.SetProcessDpiAwareness(2)
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -31,6 +33,11 @@ LEVELS = ["1~10", "10~20", "15~30", "20~40", "30~50", "40~65", "50~65", "65~80",
 CUBE_AUTOFILL, CUBE_AUTOFILL_ARROW, CUBE_AUTOFILL_EQUIP = (-99, 399), (7, 399), (-75, 446)
 CUBE_CRAFT, CUBE_RETURN, CUBE_GEAR = (109, 399), (-109, 322), (11, 455)
 CUBE_UNIQUE_KNOB_OFF = (56, 456)
+CUBE_BAG = (-138, 454)  # incluir ou não os itens do baú no preenchimento
+STASH_SLOTS = [(-181 + 60 * c, 151 + 60 * r) for r in range(7) for c in range(7)]
+# Inventário, a partir do botão do baú no HERO.
+INV_COLUMNS = [4 + 60 * c for c in range(7)]
+INV_TOP, INV_BOTTOM, INV_MIDDLE, INV_AWAY = -281, -99, (184, -192), (184, -560)
 SLOTS = [(dx, dy) for dy in (192, 252, 312) for dx in (-59, 1, 61)]
 MIDDLE = SLOTS[4]
 SET_TAB_EQUIP, SET_SAVE, SET_CLOSE, SET_EXCLUDE_UNIQUE = (-170, 63), (136, 577), (189, 0), (45, 517)
@@ -124,6 +131,28 @@ def slot_grade(img, x, y):
     return name if best >= 0.45 and second < 0.2 else None
 
 
+def inventory_cells(img, anchor):
+    """Centros dos espaços inteiros à vista: o inventário rola aos poucos, as linhas não têm lugar fixo."""
+    top, bottom = anchor[1] + INV_TOP, anchor[1] + INV_BOTTOM
+    area = img[top:bottom, anchor[0] + INV_COLUMNS[0] - 27:anchor[0] + INV_COLUMNS[-1] + 28]
+    if area.shape[0] != INV_BOTTOM - INV_TOP:
+        return []
+    dark = np.nonzero(np.median(cv2.cvtColor(area, cv2.COLOR_BGR2GRAY), axis=1) < 10)[0]  # vãos entre as linhas
+    if not dark.size:
+        return []
+    runs = np.split(dark, np.nonzero(np.diff(dark) > 1)[0] + 1)
+    phase = int(round(float(np.median([(run.mean() + 24) % 60 for run in runs]))))
+    rows = [top + y for y in range(phase, INV_BOTTOM - INV_TOP, 60) if 26 <= y <= INV_BOTTOM - INV_TOP - 26]
+    return [(anchor[0] + x, y) for y in rows for x in INV_COLUMNS]
+
+
+def is_plus(img, x, y):
+    """O "+" de comprar espaço, no fim do inventário."""
+    cell = patch(img, x, y, 25)
+    return (cell.shape[:2] == (50, 50)
+            and cv2.minMaxLoc(cv2.matchTemplate(cell, load("inv_plus"), cv2.TM_CCOEFF_NORMED))[1] >= 0.85)
+
+
 def find_chests(img):
     """Balões de baú acima dos heróis: estágio e comum, normais e da peste."""
     found = []
@@ -144,6 +173,10 @@ def tap(key):
     win32api.keybd_event(key, 0, win32con.KEYEVENTF_KEYUP, 0)
 
 
+class Fatal(Abort):
+    """Configuração que não bate com o jogo: desliga o bot."""
+
+
 class Game:
     def __init__(self, stop_event, log):
         self.stop = stop_event
@@ -155,6 +188,15 @@ class Game:
         self.level = 8  # índice em LEVELS
         self.materials = True  # aba de materiais da stash é DLC paga
         self.synthesis = True
+        self.gear = False  # guardar equipamentos num baú
+        self.gear_count, self.gear_tab = 7, 1  # baús numerados que o jogador tem e o que recebe
+        self.gear_types, self.gear_grades = set(), set()  # índices em gear.TYPES e gear.ALL_GRADES
+        self.gear_first = True  # guarda antes da síntese: o item marcado nunca é fundido
+        self.ocr = gear.Ocr()
+        self.stashes_checked = False
+        self.ignored = set()  # aparência dos espaços que já se sabe não serem para guardar
+        self.pending = set()  # graus de itens marcados (ou ilegíveis) que ficaram no inventário; -1 = sem grau
+        self.stored = 0
         self.chests = 0
         self.fusions = 0
 
@@ -286,6 +328,141 @@ class Game:
         self.log("Guardando materiais")
         self.click(button, wait=1.0)
 
+    # equipamentos
+    def stash_tabs(self):
+        stash = self.window("stash_title", "btn_stash")
+        self.park(stash)
+        return stash, gear.stash_tabs(self.grab(), stash)
+
+    def check_stashes(self):
+        """Na primeira vez confere a quantidade de baús informada e se o OCR funciona."""
+        tabs = self.stash_tabs()[1]
+        if len(tabs) != self.gear_count:
+            raise Fatal(f"você informou {self.gear_count} baús, mas o jogo mostra {len(tabs)}. Ajuste e ligue de novo")
+        try:
+            self.ocr.read(self.grab())
+        except OSError as error:
+            raise Fatal(f"não consegui usar o OCR do Windows: {error}") from None
+        self.stashes_checked = True
+
+    def select_tab(self):
+        stash, tabs = self.stash_tabs()
+        if len(tabs) >= self.gear_tab:
+            self.click(tabs[self.gear_tab - 1][0])
+            stash, tabs = self.stash_tabs()
+        if len(tabs) < self.gear_tab or not tabs[self.gear_tab - 1][1]:
+            raise Abort(f"não consegui selecionar o baú {self.gear_tab}")
+        return stash
+
+    def stash_used(self, stash):
+        self.park(stash)
+        img = self.grab()
+        return sum(slot_filled(img, *self.at(stash, s)) for s in STASH_SLOTS)
+
+    def point_at(self, point):
+        """Move o cursor de verdade: só o salto não faz o jogo abrir (nem fechar) o balão do item."""
+        x, y = int(point[0] + self.origin[0]), int(point[1] + self.origin[1])
+        win32api.SetCursorPos((x - 4, y - 4))
+        self.sleep(0.05)
+        for _ in range(4):
+            win32api.mouse_event(win32con.MOUSEEVENTF_MOVE, 1, 1)
+            self.sleep(0.05)
+
+    def scroll(self, anchor, notches):
+        self.point_at(self.at(anchor, INV_MIDDLE))
+        if not self.is_game_at(*win32api.GetCursorPos()):
+            raise Abort("outra janela está na frente do jogo")
+        for _ in range(abs(notches)):
+            win32api.mouse_event(win32con.MOUSEEVENTF_WHEEL, 0, 0, 120 if notches > 0 else -120)
+            self.sleep(0.05)
+        self.point_at(self.at(anchor, INV_AWAY))
+        self.sleep(0.6)
+
+    def send_to_stash(self, point):
+        """Ctrl + clique direito manda o item para o baú aberto."""
+        win32api.keybd_event(win32con.VK_CONTROL, 0, 0, 0)
+        try:
+            time.sleep(0.15)
+            self.click(point, right=True)
+        finally:
+            win32api.keybd_event(win32con.VK_CONTROL, 0, win32con.KEYEVENTF_KEYUP, 0)
+
+    def read_item(self, anchor, point):
+        self.point_at(point)
+        self.sleep(0.9)
+        img = self.grab()
+        result = gear.identify(self.ocr, img, point)
+        self.point_at(self.at(anchor, INV_AWAY))
+        self.sleep(0.2)
+        return result
+
+    def store_gear(self, dry_run):
+        """Percorre o inventário e guarda o que o jogador marcou."""
+        stash = self.select_tab()
+        anchor = find(self.grab(), "btn_stash")
+        if not anchor:
+            raise Abort("abra a janela HERO (tecla Tab) no jogo")
+        self.scroll(anchor, 30)
+        previous, full = None, False
+        for _ in range(60):  # shortcut: teto de rolagens, muito além do maior inventário visto
+            img = self.grab()
+            for point in inventory_cells(img, anchor):
+                if not slot_filled(img, *point) or is_plus(img, *point):
+                    continue
+                look = patch(img, *point, 22).tobytes()
+                if look in self.ignored:
+                    continue
+                result = self.read_item(anchor, point)
+                if result[0] == "unknown":
+                    color = slot_grade(img, *point)
+                    grade = GRADES.index(color) if color else -1
+                    if grade < 0 or grade in self.gear_grades:
+                        self.pending.add(grade)
+                        self.log("Não consegui ler um item; ele fica no inventário")
+                    continue
+                if result[0] != "equip" or result[1] not in self.gear_types or result[2] not in self.gear_grades:
+                    self.ignored.add(look)
+                    continue
+                name = f"{gear.TYPES[result[1]][0]} {gear.ALL_GRADES[result[2]]}"
+                if dry_run:
+                    self.log(f"Simulação: guardaria {name} no baú {self.gear_tab}")
+                    self.ignored.add(look)  # o item continua lá: não anunciar duas vezes
+                    continue
+                used = self.stash_used(stash)
+                if used >= gear.CAPACITY:
+                    self.pending.add(result[2])
+                    if not full:
+                        self.log(f"Baú {self.gear_tab} cheio ({gear.CAPACITY} itens): o resto fica no inventário")
+                    full = True
+                    continue
+                self.send_to_stash(point)
+                if not self.until(lambda: self.stash_used(stash) == used + 1, 3):
+                    raise Abort(f"o item não foi para o baú {self.gear_tab}")
+                self.stored += 1
+                self.log(f"Guardado no baú {self.gear_tab}: {name} ({used + 1}/{gear.CAPACITY})")
+            img = self.grab()
+            cells = inventory_cells(img, anchor)
+            view = img[anchor[1] + INV_TOP:anchor[1] + INV_BOTTOM, anchor[0] - 23:anchor[0] + INV_COLUMNS[-1] + 28]
+            end = any(is_plus(img, *p) for p in cells) or (previous is not None and np.array_equal(view, previous))
+            if end:
+                break
+            previous = view.copy()
+            self.scroll(anchor, -2)
+        self.scroll(anchor, 30)
+
+    def exclude_stash_items(self, cube):
+        """O preenchimento não pode pegar o que foi guardado no baú."""
+        self.park(cube)
+        x, y = self.at(cube, CUBE_BAG)
+        excluded = lambda: cv2.minMaxLoc(cv2.matchTemplate(
+            self.grab()[y - 24:y + 25, x - 34:x + 35], load("only_bag"), cv2.TM_CCOEFF_NORMED))[1] >= 0.9
+        if excluded():
+            return
+        self.click((x, y))
+        self.park(cube)
+        if not excluded():
+            raise Abort('não consegui marcar "Excluir itens do baú" no cubo')
+
     # 3 e 4) cubo
     def prepare_cube(self):
         panel = find(self.grab(), "set_title")
@@ -304,6 +481,8 @@ class Game:
             if self.filled(cube)[1]:
                 raise Abort("o cubo já tem itens; esvazie antes de ligar o bot")
         self.select_level(cube)
+        if self.gear:
+            self.exclude_stash_items(cube)
         if not equipment_mode(self.grab()):
             self.click(self.at(cube, CUBE_AUTOFILL_ARROW))
             self.click(self.at(cube, CUBE_AUTOFILL_EQUIP))
@@ -487,17 +666,28 @@ class Game:
 
     def work(self, top, dry_run):
         """Baús, materiais e síntese; repete enquanto caírem baús durante a fusão."""
+        if self.gear and not self.stashes_checked:
+            self.ensure_hero()
+            self.check_stashes()
         for _ in range(10):  # shortcut: teto de 10 voltas; o que sobrar fica para o próximo ciclo
-            before = self.fusions
+            before = self.fusions + self.stored
+            self.pending = set()
             self.open_chests()
-            if self.materials or self.synthesis:
+            if self.materials or self.synthesis or self.gear:
                 self.ensure_hero()
             if self.materials:
                 self.store_materials()
+            if self.gear and self.gear_first:
+                self.store_gear(dry_run)
             if self.synthesis:
-                self.synthesize(self.prepare_cube(), top, dry_run)
-            # Sem fusão nesta volta, repetir não libera espaço nem adianta nada.
-            if dry_run or self.fusions == before or not find_chests(self.grab()):
+                if self.gear and self.gear_first and any(grade <= top for grade in self.pending):
+                    self.log("Não vou fundir: há item marcado para guardar que ficou no inventário")
+                else:
+                    self.synthesize(self.prepare_cube(), top, dry_run)
+            if self.gear and not (self.gear_first and not self.synthesis):
+                self.store_gear(dry_run)  # o que a síntese criou, ou o que ela deixou para trás
+            # Sem liberar espaço nesta volta, repetir não adianta nada.
+            if dry_run or self.fusions + self.stored == before or not find_chests(self.grab()):
                 return
             self.log("Caíram mais baús; repetindo")
 
@@ -600,7 +790,7 @@ class App:
         self.hint.pack(fill="x", pady=(self.px(6), 0))
 
         self.dry = tk.BooleanVar(value=False)
-        check = tk.Checkbutton(body, text="Simular (não funde nada)", variable=self.dry, bg=BG, fg=TEXT, selectcolor=CARD,
+        check = tk.Checkbutton(body, text="Simular (não funde nem guarda equipamento)", variable=self.dry, bg=BG, fg=TEXT, selectcolor=CARD,
                                activebackground=BG, activeforeground=TEXT, font=(FONT, 10), bd=0, highlightthickness=0)
         check.pack(anchor="w", pady=(self.px(10), 0))
         self.locked.append(check)
@@ -782,6 +972,10 @@ class App:
                     game.cycle(top, dry_run)
                 except Stop:
                     raise
+                except Fatal as error:
+                    self.log(f"PAREI: {error}")
+                    save_error_shot(game)
+                    return
                 except Exception as error:  # falha: registra e tenta de novo no próximo ciclo
                     known = isinstance(error, Abort)
                     self.log(f"PAREI este ciclo: {error}" if known else f"ERRO: {type(error).__name__}: {error}")
@@ -797,8 +991,10 @@ class App:
 if __name__ == "__main__":
     if "--check" in sys.argv:  # confere se o .exe achou e abriu todos os modelos
         names = ("anvil_on autofill btn_cube btn_stash chest chest_plague chest_stage chest_stage_plague cube_title "
-                 "guardar set_title sintese stash_title").split() + [f"lv{i}" for i in range(len(LEVELS))]
-        sys.exit(0 if all(load(n) is not None for n in names) else 1)
+                 "guardar inv_plus only_bag set_title sintese stash_title").split() + [f"lv{i}" for i in range(len(LEVELS))]
+        ok = all(load(n) is not None for n in names)
+        gear.Ocr().read(np.zeros((60, 200, 3), np.uint8))  # o ocr.ps1 foi junto e o Windows tem OCR
+        sys.exit(0 if ok else 1)
     window = tk.Tk()
     App(window)
     window.mainloop()

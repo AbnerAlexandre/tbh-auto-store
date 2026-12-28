@@ -78,4 +78,21 @@ assert [b.is_checked(settings, panel[0] + x, panel[1] + y) for x, y in g.level_b
 # baús da peste: os quatro balões juntos, sem repetir nenhum
 plague = b.find_chests(cv2.imread("dev/plague_chests.png"))
 assert sorted(x // 96 for x, _ in plague) == [0, 1, 2, 3], plague
+# equipamentos: balões reais, abas do baú e linhas do inventário
+import gear
+ocr = gear.Ocr()
+bow = cv2.imread("dev/tooltip_bow.png")
+assert gear.identify(ocr, bow, (547, 682)) == ("equip", 0, 3)  # o item apontado, não o equipado ao lado
+assert gear.identify(ocr, cv2.imread("dev/tooltip_material.png"), (547, 742)) == ("other",)
+assert gear.identify(ocr, cv2.imread("dev/tooltip_boots.png"), (626, 596)) == ("equip", 5, 8)  # título brilhante
+assert gear.identify(ocr, np.zeros((400, 400, 3), np.uint8), (200, 200)) == ("unknown",)
+tabs_img = cv2.imread("dev/stash_tabs.png")
+tabs = gear.stash_tabs(tabs_img, b.find(tabs_img, "stash_title"))
+assert [selected for _, selected in tabs] == [True] + [False] * 6, tabs
+for name in ("inventory_top", "inventory_scrolled"):
+    img = cv2.imread(f"dev/{name}.png")
+    cells = b.inventory_cells(img, (543, 934))
+    assert len(cells) in (14, 21) and len({y for _, y in cells}) == len(cells) // 7, (name, cells)
+assert [y for _, y in b.inventory_cells(cv2.imread("dev/inventory_top.png"), (543, 934))[::7]] == [681, 741, 801]
+assert [p for p in b.inventory_cells(cv2.imread("dev/inventory_end.png"), (543, 934)) if b.is_plus(cv2.imread("dev/inventory_end.png"), *p)]
 print("OK")

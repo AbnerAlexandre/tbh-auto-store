@@ -136,6 +136,71 @@ for materials, synthesis, want in ((False, True, ["baus", "cubo"]), (True, False
     g.work(2, False)
     assert done == want, (materials, synthesis, done)
 
+# guardar antes protege da síntese; baú cheio de item marcado cancela a fusão desse grau
+def gear_game(first, left):
+    g = b.Game(threading.Event(), lambda m: None)
+    done = []
+    g.gear, g.materials, g.gear_first, g.stashes_checked = True, False, first, True
+    g.open_chests = g.ensure_hero = lambda: None
+    def store(dry):
+        done.append("guarda"); g.pending |= left
+    g.store_gear, g.prepare_cube = store, lambda: None
+    g.synthesize = lambda *a: done.append("cubo")
+    b.find_chests, g.grab = lambda img: [], lambda: None
+    g.work(2, False)
+    return done
+assert gear_game(True, set()) == ["guarda", "cubo", "guarda"]
+assert gear_game(True, {2}) == ["guarda", "guarda"]  # item marcado ficou: não funde
+assert gear_game(True, {-1}) == ["guarda", "guarda"]  # item ilegível: não funde
+assert gear_game(True, {7}) == ["guarda", "cubo", "guarda"]  # grau acima do que se funde não atrapalha
+assert gear_game(False, {2}) == ["cubo", "guarda"]
+
+# quantidade de baús diferente da informada desliga o bot
+g = b.Game(threading.Event(), lambda m: None)
+g.gear_count = 3
+g.stash_tabs = lambda: ((0, 0), [((0, 0), True)] * 7)
+try:
+    g.check_stashes(); raise SystemExit("deveria desligar")
+except b.Fatal as error:
+    assert "7" in str(error)
+
+# percorre o inventário: guarda só o tipo e o grau marcados, e para no baú cheio
+def inventory_game(items, used, dry=False):
+    g = b.Game(threading.Event(), lambda m: None)
+    state = {"used": used, "sent": []}
+    frame = np.full((1200, 1200, 3), 50, np.uint8)
+    cells = [(100 + 60 * i, 600) for i in range(len(items))]
+    for i, (x, y) in enumerate(cells):
+        frame[y - 22:y + 22, x - 22:x + 22] = i * 7 % 255
+        frame[y - 10:y + 10, x - 10:x + 10] = 255
+    g.grab = lambda: frame
+    b.inventory_cells = lambda img, anchor: cells
+    b.is_plus = lambda img, x, y: False
+    b.find = lambda img, name: (100, 900)
+    g.select_tab, g.scroll, g.sleep = lambda: (0, 0), lambda *a: None, lambda s: None
+    g.read_item = lambda anchor, point: items[cells.index(point)]
+    g.stash_used = lambda stash: state["used"]
+    def send(point):
+        state["sent"].append(cells.index(point)); state["used"] += 1
+        x, y = point
+        frame[y - 22:y + 22, x - 22:x + 22] = 50  # o item sai do inventário
+    g.send_to_stash = send
+    g.until = lambda check, seconds=4.0: check()
+    g.gear_types, g.gear_grades = {0}, {2, 3}
+    b.slot_grade = lambda img, x, y: "Raro"
+    g.store_gear(dry)
+    return g, state["sent"]
+
+bow = ("equip", 0, 2)
+g, sent = inventory_game([bow, ("equip", 1, 2), ("equip", 0, 7), ("other",), ("equip", 0, 3)], 0)
+assert sent == [0, 4] and g.stored == 2 and not g.pending, (sent, g.pending)
+g, sent = inventory_game([bow, bow], 48)
+assert sent == [0] and g.pending == {2}, (sent, g.pending)
+g, sent = inventory_game([("unknown",)], 0)
+assert sent == [] and g.pending == {2}, g.pending
+g, sent = inventory_game([bow], 0, dry=True)
+assert sent == [], sent
+
 # sem permissão não aperta Tab; com permissão aperta até a HERO aparecer
 g = b.Game(threading.Event(), lambda m: None)
 g.sleep, g.grab, g.hwnd = lambda s: None, lambda: None, 7
