@@ -40,13 +40,13 @@ Opens the stash on the materials tab (anvil icon) and clicks **Guardar Tudo** (S
 
 <img src="docs/sintese.png" alt="Cube holding 9 items for synthesis" width="340">
 
-Opens the cube on **Synthesis Lv80~90**, uses **auto-fill**, crafts and takes the new item out, until there are no longer 9 items of the same grade.
+Opens the cube on **Synthesis** at the level you pick (Lv1~10 to Lv80~90), uses **auto-fill**, crafts and takes the new item out, until there are no longer 9 items of the same grade. If the game switches level on its own, it returns the items and goes back to yours.
 
 ### Respects the rarity you choose
 
 <img src="docs/filtro.png" alt="The game's auto-fill filter" width="340">
 
-You pick the highest grade (Common, Uncommon, Rare, Legendary or Immortal) and the program sets the 80~90 row of the filter, always with **exclude unique equipment** checked. Before crafting, it checks the color of all 9 items.
+You pick the highest grade (Common, Uncommon, Rare, Legendary or Immortal) and the program sets the filter row of the chosen level, always with **exclude unique equipment** checked. Before crafting, it checks the color of all 9 items.
 
 ### Also
 

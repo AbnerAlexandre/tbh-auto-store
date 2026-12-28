@@ -38,13 +38,13 @@ Abre a stash na aba de materiais (ícone de bigorna) e clica em **Guardar Tudo**
 
 <img src="docs/sintese.png" alt="Cubo com 9 itens para síntese" width="340">
 
-Abre o cubo em **Síntese Lv80~90**, usa o **Preenchimento automático**, produz e retira o item criado, até não haver mais 9 itens do mesmo grau.
+Abre o cubo em **Síntese** no nível que você escolher (de Lv1~10 a Lv80~90), usa o **Preenchimento automático**, produz e retira o item criado, até não haver mais 9 itens do mesmo grau. Se o jogo trocar de nível sozinho, ele devolve os itens e volta ao seu.
 
 ### Respeita a raridade que você escolher
 
 <img src="docs/filtro.png" alt="Filtro de preenchimento automático do jogo" width="340">
 
-Você escolhe o grau máximo (Comum, Incomum, Raro, Lendário ou Imortal) e o programa ajusta sozinho o filtro da linha 80~90, sempre com **Excluir equipamento único** marcado. Antes de produzir, ele confere a cor dos 9 itens.
+Você escolhe o grau máximo (Comum, Incomum, Raro, Lendário ou Imortal) e o programa ajusta sozinho o filtro da linha do nível escolhido, sempre com **Excluir equipamento único** marcado. Antes de produzir, ele confere a cor dos 9 itens.
 
 ### E mais
 

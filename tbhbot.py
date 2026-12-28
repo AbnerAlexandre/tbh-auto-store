@@ -1,4 +1,4 @@
-"""Bot do TBH: abre baús, guarda materiais e sintetiza equipamento Lv80~90 até a raridade escolhida."""
+"""Bot do TBH: abre baús, guarda materiais e sintetiza equipamento do nível escolhido até a raridade escolhida."""
 import ctypes
 import os
 import sys
@@ -26,14 +26,15 @@ THRESHOLD = 0.82
 # Deslocamentos em pixels a partir do centro do título de cada janela.
 STASH_ANVIL = (-189, 66)
 CUBE_FUNC, CUBE_FUNC_SINTESE = (-83, 64), (-61, 106)
-CUBE_LEVEL, CUBE_LEVEL_8090 = (129, 64), (126, 423)
+CUBE_LEVEL = (129, 64)
+LEVELS = ["1~10", "10~20", "15~30", "20~40", "30~50", "40~65", "50~65", "65~80", "80~90"]
 CUBE_AUTOFILL, CUBE_AUTOFILL_ARROW, CUBE_AUTOFILL_EQUIP = (-99, 399), (7, 399), (-75, 446)
 CUBE_CRAFT, CUBE_RETURN, CUBE_GEAR = (109, 399), (-109, 322), (11, 455)
 CUBE_UNIQUE_KNOB_OFF = (56, 456)
 SLOTS = [(dx, dy) for dy in (192, 252, 312) for dx in (-59, 1, 61)]
 MIDDLE = SLOTS[4]
 SET_TAB_EQUIP, SET_SAVE, SET_CLOSE, SET_EXCLUDE_UNIQUE = (-170, 63), (136, 577), (189, 0), (45, 517)
-SET_8090 = [(-98 + 33 * i, 418) for i in range(9)]  # Comum, Incomum, Raro e os 6 graus acima
+SET_8090 = [(-98 + 33 * i, 418) for i in range(9)]  # linha do 80~90: Comum, Incomum, Raro e os 6 graus acima
 
 GRADES = ["Comum", "Incomum", "Raro", "Lendário", "Imortal"]
 
@@ -61,8 +62,7 @@ def find(img, name):
     """Centro (x, y) do modelo na imagem, ou None."""
     model = load(name)
     _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(img, model, cv2.TM_CCOEFF_NORMED))
-    # "Lv.30~50" marca 0,90 contra o modelo "Lv.80~90": esse precisa de limiar mais alto.
-    if score < (0.95 if name == "lv8090" else THRESHOLD):
+    if score < THRESHOLD:
         return None
     h, w = model.shape[:2]
     return x + w // 2, y + h // 2
@@ -75,6 +75,18 @@ def equipment_mode(img):
         return False
     sword = load("autofill")[:, :29]
     return cv2.minMaxLoc(cv2.matchTemplate(img, sword, cv2.TM_CCOEFF_NORMED))[1] >= 0.90
+
+
+def read_level(img, cube):
+    """Índice em LEVELS do nível escrito no botão do cubo, ou None."""
+    x, y = cube[0] + CUBE_LEVEL[0], cube[1] + CUBE_LEVEL[1]
+    area = img[y - 18:y + 18, x - 70:x + 70]
+    if area.shape[:2] != (36, 140):
+        return None
+    # Os rótulos se parecem (40~65 e 50~65): vale o melhor dos nove, não o primeiro que passar.
+    score, level = max((cv2.minMaxLoc(cv2.matchTemplate(area, load(f"lv{i}"), cv2.TM_CCOEFF_NORMED))[1], i)
+                       for i in range(len(LEVELS)))
+    return level if score >= 0.95 else None
 
 
 def patch(img, x, y, r):
@@ -140,6 +152,7 @@ class Game:
         self.origin = (0, 0)
         self.filter = None  # graus já marcados no jogo nesta sessão
         self.may_show = True  # pode trazer o jogo para a frente e reabrir a janela HERO
+        self.level = 8  # índice em LEVELS
         self.chests = 0
         self.fusions = 0
 
@@ -278,13 +291,17 @@ class Game:
             self.click(self.at(panel, SET_CLOSE), wait=1.0)
         cube = self.window("cube_title", "btn_cube")
         self.park(cube)
-        for name, menu, entry in (("sintese", CUBE_FUNC, CUBE_FUNC_SINTESE), ("lv8090", CUBE_LEVEL, CUBE_LEVEL_8090)):
-            if not find(self.grab(), name):
-                self.click(self.at(cube, menu))
-                self.click(self.at(cube, entry))
-                self.park(cube)
-                if not find(self.grab(), name):
-                    raise Abort(f"não consegui selecionar {name} no cubo")
+        if not find(self.grab(), "sintese"):
+            self.click(self.at(cube, CUBE_FUNC))
+            self.click(self.at(cube, CUBE_FUNC_SINTESE))
+            self.park(cube)
+            if not find(self.grab(), "sintese"):
+                raise Abort("não consegui selecionar Síntese no cubo")
+        if any(slot_filled(self.grab(), *self.at(cube, s)) for s in SLOTS):  # sobra de ciclo interrompido
+            self.click(self.at(cube, CUBE_RETURN))  # devolve ao inventário, não destrói
+            if self.filled(cube)[1]:
+                raise Abort("o cubo já tem itens; esvazie antes de ligar o bot")
+        self.select_level(cube)
         if not equipment_mode(self.grab()):
             self.click(self.at(cube, CUBE_AUTOFILL_ARROW))
             self.click(self.at(cube, CUBE_AUTOFILL_EQUIP))
@@ -295,11 +312,23 @@ class Game:
         knob = patch(img, *self.at(cube, CUBE_UNIQUE_KNOB_OFF), 6)
         if knob.mean() < 110:
             raise Abort('desligue a opção "Único" do cubo')
-        if any(slot_filled(img, *self.at(cube, s)) for s in SLOTS):  # sobra de ciclo interrompido
-            self.click(self.at(cube, CUBE_RETURN))  # devolve ao inventário, não destrói
-            if self.filled(cube)[1]:
-                raise Abort("o cubo já tem itens; esvazie antes de ligar o bot")
         return cube
+
+    def select_level(self, cube):
+        if read_level(self.grab(), cube) == self.level:
+            return
+        # Se a lista não abrir, o clique no item cai no botão de produzir: só mexer com o cubo vazio.
+        if self.filled(cube)[1]:
+            raise Abort("o cubo tem itens: o nível não foi trocado")
+        self.click(self.at(cube, CUBE_LEVEL))
+        self.click(self.at(cube, (126, round(105 + 39.75 * self.level))))  # item do menu
+        self.park(cube)
+        if read_level(self.grab(), cube) != self.level:
+            raise Abort(f"não consegui selecionar o nível {LEVELS[self.level]} no cubo")
+
+    def level_boxes(self):
+        """Caixas do filtro na linha do nível escolhido."""
+        return [(x, y - 33 * (8 - self.level)) for x, y in SET_8090]
 
     def open_settings(self, cube):
         self.click(self.at(cube, CUBE_GEAR), wait=1.0)
@@ -315,7 +344,7 @@ class Game:
         previous = None
         for _ in range(10):
             img = self.grab()
-            current = ([is_checked(img, *self.at(panel, o)) for o in SET_8090],
+            current = ([is_checked(img, *self.at(panel, o)) for o in self.level_boxes()],
                        is_checked(img, *self.at(panel, SET_EXCLUDE_UNIQUE)))
             if find(img, "set_title") and current == previous:
                 return current
@@ -330,10 +359,10 @@ class Game:
             raise Abort("o cubo não voltou depois de fechar o filtro")
 
     def set_grades(self, cube, wanted):
-        """Marca no 80~90 exatamente os graus pedidos, salva e confere reabrindo."""
+        """Marca na linha do nível escolhido exatamente os graus pedidos, salva e confere reabrindo."""
         panel = self.open_settings(cube)
         before, exclude = self.read_settings(panel)
-        for offset, now, goal in zip(SET_8090, before, wanted):
+        for offset, now, goal in zip(self.level_boxes(), before, wanted):
             if now != goal:
                 self.click(self.at(panel, offset), wait=0.4)
         if not exclude:
@@ -351,14 +380,15 @@ class Game:
     def check_cube(self, cube, img):
         """Repete as travas na mesma imagem usada para decidir a fusão."""
         if (find(img, "cube_title") != cube
-                or not all(find(img, n) for n in ("sintese", "lv8090"))
+                or not find(img, "sintese")
+                or read_level(img, cube) != self.level
                 or not equipment_mode(img)
                 or patch(img, *self.at(cube, CUBE_UNIQUE_KNOB_OFF), 6).mean() < 110):
             raise Abort("o cubo mudou durante o ciclo: nada foi fundido")
 
-    def left_8090(self, cube, img):
-        """Sem 9 itens de nenhum grau marcado no Lv80~90, o jogo troca o nível e preenche com outros."""
-        return find(img, "cube_title") == cube and not find(img, "lv8090")
+    def left_level(self, cube, img):
+        """Sem 9 itens de nenhum grau marcado no nível escolhido, o jogo troca de nível sozinho."""
+        return find(img, "cube_title") == cube and read_level(img, cube) != self.level
 
     def filled(self, cube):
         self.park(cube)
@@ -382,16 +412,18 @@ class Game:
 
     def synthesize(self, cube, top, dry_run):
         """Funde em sequência tudo o que o filtro (Comum até o grau `top`) entregar."""
-        wanted = [i <= top for i in range(9)]
+        wanted = [i <= top and not (i == 4 and self.level == 0) for i in range(9)]  # Lv1~10 não tem Imortal
         self.set_filter(cube, wanted)
         for _ in range(500):
             self.click(self.at(cube, CUBE_AUTOFILL), wait=1.0)
             img, full = self.filled(cube)
-            if not full:
+            if self.left_level(cube, img):
+                if full:
+                    self.click(self.at(cube, CUBE_RETURN))
+                self.select_level(cube)  # deixa o cubo no nível do usuário para o preenchimento manual
                 self.log(NO_ITEMS)
                 return
-            if self.left_8090(cube, img):
-                self.click(self.at(cube, CUBE_RETURN))
+            if not full:
                 self.log(NO_ITEMS)
                 return
             grades = {slot_grade(img, *p) for p in full}
@@ -512,6 +544,7 @@ class App:
         self.next_run = None
         self.asking = False
         self.top = 2  # Raro
+        self.level = 8  # Lv80~90
         self.k = root.winfo_fpixels("1i") / 96  # escala do monitor
         root.title("TBH Bot")
         root.configure(bg=BG)
@@ -539,6 +572,16 @@ class App:
         tk.Label(row, text="min", bg=CARD, fg=MUTED, font=(FONT, 10)).pack(side="left", padx=self.px(8))
         for value in (60, 40, 20, 10):
             self.chip(row, str(value), lambda v=value: self.set_minutes(v)).pack(side="right", padx=(self.px(4), 0))
+
+        card = self.card(body, "NÍVEL DA SÍNTESE")
+        row = tk.Frame(card, bg=CARD)
+        row.pack(fill="x")
+        self.level_chips = []
+        for i, name in enumerate(LEVELS):
+            chip = self.chip(row, name, lambda i=i: self.choose_level(i))
+            chip.grid(row=i // 5, column=i % 5, sticky="ew", padx=self.px(2), pady=self.px(2))
+            row.columnconfigure(i % 5, weight=1, uniform="level")
+            self.level_chips.append(chip)
 
         card = self.card(body, "FUNDIR ATÉ A RARIDADE")
         row = tk.Frame(card, bg=CARD)
@@ -579,7 +622,7 @@ class App:
             self.text.tag_configure(tag, foreground=color)
         tk.Label(body, text="ESC liga e desliga, mesmo com outro programa em foco.", bg=BG, fg=MUTED,
                  font=(FONT, 9)).pack()
-        self.choose(self.top)
+        self.choose_level(self.level)
         self.esc_down = False
         self.poll_esc()
         self.tick()
@@ -629,10 +672,19 @@ class App:
         for i, chip in enumerate(self.grade_chips):
             chip.configure(bg=GRADE_COLORS[i] if i <= top else LINE, fg="white" if i <= top else MUTED,
                            disabledforeground="white" if i <= top else MUTED)
+        if self.level == 0:
+            top = min(top, 3)  # Lv1~10 não tem Imortal
         risky = top >= 3
         self.hint.configure(fg=GOLD if risky else MUTED,
                             text=("Atenção: vai destruir itens " + " e ".join(GRADES[3:top + 1]) + ".") if risky
-                            else f"Funde de Comum até {GRADES[top]}. Lv80~90, sem equipamento único.")
+                            else f"Funde de Comum até {GRADES[top]}. Lv{LEVELS[self.level]}, sem equipamento único.")
+
+    def choose_level(self, level):
+        self.level = level
+        for i, chip in enumerate(self.level_chips):
+            chip.configure(bg=GOLD if i == level else LINE, fg=BG if i == level else MUTED,
+                           disabledforeground=BG if i == level else MUTED)
+        self.choose(self.top)
 
     def poll_esc(self):
         down = bool(win32api.GetAsyncKeyState(win32con.VK_ESCAPE) & 0x8000)
@@ -691,10 +743,11 @@ class App:
         if minutes is None:
             self.log("Minutos inválidos (use de 0,5 a 1440)")
             return
-        if self.top >= 3 and not self.dry.get():
+        top = min(self.top, 3) if self.level == 0 else self.top
+        if top >= 3 and not self.dry.get():
             self.asking = True
             yes = messagebox.askyesno(
-                "Fundir itens raros?", f"O bot vai fundir itens até {GRADES[self.top]}. Isso destrói os itens e não "
+                "Fundir itens raros?", f"O bot vai fundir itens Lv{LEVELS[self.level]} até {GRADES[top]}. Isso destrói os itens e não "
                 "tem volta.\n\nLigar mesmo assim?", icon="warning", default="no", parent=self.root)
             self.asking = False
             if not yes:
@@ -703,6 +756,7 @@ class App:
         self.next_run = None
         self.game = Game(self.stop, self.log)
         self.game.may_show = self.show.get()
+        self.game.level = self.level
         self.worker = threading.Thread(target=self.run, args=(self.game, minutes, self.top, self.dry.get()), daemon=True)
         self.worker.start()
 
@@ -730,8 +784,8 @@ class App:
 
 if __name__ == "__main__":
     if "--check" in sys.argv:  # confere se o .exe achou e abriu todos os modelos
-        names = ("anvil_on autofill btn_cube btn_stash chest chest_plague chest_stage chest_stage_plague cube_title guardar lv8090 "
-                 "set_title sintese stash_title").split()
+        names = ("anvil_on autofill btn_cube btn_stash chest chest_plague chest_stage chest_stage_plague cube_title "
+                 "guardar set_title sintese stash_title").split() + [f"lv{i}" for i in range(len(LEVELS))]
         sys.exit(0 if all(load(n) is not None for n in names) else 1)
     window = tk.Tk()
     App(window)

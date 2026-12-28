@@ -39,7 +39,8 @@ def fake_game(stock):
         return None, [g.at(cube, s) for s in b.SLOTS[:len(state["slots"])]]
     g.click, g.set_grades, g.filled, g.check_cube = click, set_grades, filled, lambda *a: None
     g.open_settings, g.close_settings = lambda c: None, lambda p: None
-    g.left_8090 = lambda c, img: state.get("jumped", False)
+    g.left_level = lambda c, img: state.get("jumped", False)
+    g.select_level = lambda c: state.update(reselected=True, jumped=False)
     g.read_settings = lambda p: (state["filter"], True)
     b.slot_grade = lambda img, x, y: state["slots"][0]
     return g, cube, state
@@ -54,7 +55,7 @@ assert st["crafts"] == ["Incomum"] and st["saves"] == 2, st  # sobra de Comum: d
 g, cube, st = fake_game({"Incomum": 9})
 st["jumped"] = True
 g.synthesize(cube, 3, False)
-assert st["crafts"] == [], st
+assert st["crafts"] == [] and st["reselected"], st  # volta ao nível escolhido
 # sobra em vários graus: sobe um por um até o escolhido
 g, cube, st = fake_game({"Comum": 5, "Incomum": 20, "Raro": 3, "Lendário": 9, "Imortal": 9})
 g.synthesize(cube, 3, False)
@@ -105,6 +106,22 @@ runs.clear(); b.find_chests = lambda img: True; g.work(2, False)
 assert len(runs) == 10  # teto
 runs.clear(); g.synthesize = lambda cube, top, dry: runs.append(top); g.work(2, False)
 assert len(runs) == 1  # nada fundido: não repete
+
+# Lv1~10 não tem Imortal: o filtro nem tenta marcar
+g, cube, st = fake_game({})
+g.level = 0
+g.synthesize(cube, 4, False)
+assert st["filter"] == [True] * 4 + [False] * 5, st
+
+# com itens no cubo nunca clica na lista de níveis (o item cairia no botão de produzir)
+g = b.Game(threading.Event(), lambda m: None)
+clicks = []
+g.grab, g.click, g.filled = lambda: None, lambda *a, **k: clicks.append(a), lambda c: (None, [(1, 1)])
+b.read_level = lambda img, cube: 0
+try:
+    g.select_level((0, 0)); raise SystemExit("deveria abortar")
+except b.Abort:
+    assert not clicks, clicks
 
 # sem permissão não aperta Tab; com permissão aperta até a HERO aparecer
 g = b.Game(threading.Event(), lambda m: None)

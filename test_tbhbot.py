@@ -7,7 +7,7 @@ def crop(name):  # mesma área que o bot captura: a janela do jogo, a partir do 
     return cv2.imread(f"dev/{name}.png")[0:1296, 652:2107]
 
 main, filled, settings = crop("main"), crop("filled"), crop("settings")
-for t in ("cube_title", "stash_title", "sintese", "lv8090", "guardar", "autofill", "btn_stash", "btn_cube", "anvil_on"):
+for t in ("cube_title", "stash_title", "sintese", "guardar", "autofill", "btn_stash", "btn_cube", "anvil_on"):
     assert b.find(main, t), t
 assert not b.find(main, "set_title")
 panel = b.find(settings, "set_title"); assert panel
@@ -42,7 +42,7 @@ b.Game.check_cube(b.Game(None, print), cube, filled)
 two = cv2.imread("dev/two_chests.webp")
 chests = b.find_chests(two)
 assert len(chests) == 2 and chests[0][0] < chests[1][0], chests
-for t in ("cube_title", "stash_title", "sintese", "lv8090", "guardar", "autofill", "btn_stash", "btn_cube", "anvil_on"):
+for t in ("cube_title", "stash_title", "sintese", "guardar", "autofill", "btn_stash", "btn_cube", "anvil_on"):
     assert b.find(two, t), t
 assert b.equipment_mode(main) and b.equipment_mode(filled) and b.equipment_mode(two)
 blank = main.copy(); x, y = b.find(main, "autofill"); blank[y - 14:y + 14, x - 67:x - 38] = blank[y, x - 36]
@@ -61,6 +61,20 @@ for hsv, name in (((0, 0, 40), "Comum"), ((50, 192, 102), "Incomum"), ((106, 195
                   ((14, 247, 121), "Lendário"), ((0, 185, 105), "Imortal"), ((140, 197, 123), None),
                   ((169, 204, 136), None), ((97, 129, 228), None), ((0, 0, 255), None), ((137, 153, 30), None)):
     assert b.slot_grade(solid(*hsv), 30, 30) == name, (hsv, name, b.slot_grade(solid(*hsv), 30, 30))
+# nível: os nove rótulos reais do botão, um embaixo do outro, mais o 65~80 de uma parada real
+def level_of(img):
+    return b.read_level(img, b.find(img, "cube_title"))
+heads = cv2.imread("dev/levels.png")
+for i in range(9):
+    cube_at = (70 - b.CUBE_LEVEL[0], 18 - b.CUBE_LEVEL[1])
+    assert b.read_level(heads[36 * i:36 * i + 36], cube_at) == i, i
+assert level_of(cv2.imread("dev/level_6580.png")) == 7
+assert [level_of(x) for x in (main, filled, two)] == [8, 8, 8]
+# filtro: a linha do nível escolhido
+g = b.Game(None, print)
+assert g.level_boxes() == b.SET_8090
+g.level = 0
+assert [b.is_checked(settings, panel[0] + x, panel[1] + y) for x, y in g.level_boxes()][:4] == [True, False, False, False]
 # baús da peste: os quatro balões juntos, sem repetir nenhum
 plague = b.find_chests(cv2.imread("dev/plague_chests.png"))
 assert sorted(x // 96 for x, _ in plague) == [0, 1, 2, 3], plague
