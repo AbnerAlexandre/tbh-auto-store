@@ -38,6 +38,7 @@ STASH_SLOTS = [(-181 + 60 * c, 151 + 60 * r) for r in range(7) for c in range(7)
 # Inventário, a partir do botão do baú no HERO.
 INV_COLUMNS = [4 + 60 * c for c in range(7)]
 INV_TOP, INV_BOTTOM, INV_MIDDLE, INV_AWAY = -281, -99, (184, -192), (184, -560)
+INV_TAB = (25, -71)
 SLOTS = [(dx, dy) for dy in (192, 252, 312) for dx in (-59, 1, 61)]
 MIDDLE = SLOTS[4]
 SET_TAB_EQUIP, SET_SAVE, SET_CLOSE, SET_EXCLUDE_UNIQUE = (-170, 63), (136, 577), (189, 0), (45, 517)
@@ -151,6 +152,22 @@ def is_plus(img, x, y):
     cell = patch(img, x, y, 25)
     return (cell.shape[:2] == (50, 50)
             and cv2.minMaxLoc(cv2.matchTemplate(cell, load("inv_plus"), cv2.TM_CCOEFF_NORMED))[1] >= 0.85)
+
+
+def stash_excluded(img, cube):
+    """O botão do cubo está em "Excluir itens do baú" (só a mochila)."""
+    x, y = cube[0] + CUBE_BAG[0], cube[1] + CUBE_BAG[1]
+    area = img[y - 24:y + 25, x - 34:x + 35]
+    return area.shape[:2] == (49, 69) and cv2.minMaxLoc(
+        cv2.matchTemplate(area, load("only_bag"), cv2.TM_CCOEFF_NORMED))[1] >= 0.9
+
+
+def inventory_shown(img, anchor):
+    """A aba Inventário do HERO está aberta (e não Formação ou outra)."""
+    x, y = anchor[0] + INV_TAB[0], anchor[1] + INV_TAB[1]
+    area = img[y - 28:y + 29, x - 72:x + 73]
+    return area.shape[:2] == (57, 145) and cv2.minMaxLoc(
+        cv2.matchTemplate(area, load("inv_tab"), cv2.TM_CCOEFF_NORMED))[1] >= 0.93
 
 
 def find_chests(img):
@@ -367,9 +384,18 @@ class Game:
         for _ in range(4):
             win32api.mouse_event(win32con.MOUSEEVENTF_MOVE, 1, 1)
             self.sleep(0.05)
+        self.cursor = win32api.GetCursorPos()
+        if max(abs(self.cursor[0] - x), abs(self.cursor[1] - y)) > 8:
+            raise Abort("o mouse foi movido durante a leitura do inventário")
+
+    def check_cursor(self):
+        """O balão lido só vale se o cursor ainda está onde o bot deixou."""
+        if win32api.GetCursorPos() != self.cursor:
+            raise Abort("o mouse foi movido durante a leitura do inventário")
 
     def scroll(self, anchor, notches):
         self.point_at(self.at(anchor, INV_MIDDLE))
+        self.check_cursor()
         if not self.is_game_at(*win32api.GetCursorPos()):
             raise Abort("outra janela está na frente do jogo")
         for _ in range(abs(notches)):
@@ -390,7 +416,9 @@ class Game:
     def read_item(self, anchor, point):
         self.point_at(point)
         self.sleep(0.9)
+        self.check_cursor()
         img = self.grab()
+        self.check_cursor()
         result = gear.identify(self.ocr, img, point)
         self.point_at(self.at(anchor, INV_AWAY))
         self.sleep(0.2)
@@ -402,11 +430,16 @@ class Game:
         anchor = find(self.grab(), "btn_stash")
         if not anchor:
             raise Abort("abra a janela HERO (tecla Tab) no jogo")
+        if not inventory_shown(self.grab(), anchor):
+            raise Abort("abra a aba Inventário na janela HERO")
         self.scroll(anchor, 30)
-        previous, full = None, False
+        previous, full, still = None, False, 0
         for _ in range(60):  # shortcut: teto de rolagens, muito além do maior inventário visto
             img = self.grab()
-            for point in inventory_cells(img, anchor):
+            cells = inventory_cells(img, anchor)
+            if not cells or not inventory_shown(img, anchor):
+                raise Abort("não consegui ler o inventário: deixe a janela HERO inteira à vista")
+            for point in cells:
                 if not slot_filled(img, *point) or is_plus(img, *point):
                     continue
                 look = patch(img, *point, 22).tobytes()
@@ -443,19 +476,21 @@ class Game:
             img = self.grab()
             cells = inventory_cells(img, anchor)
             view = img[anchor[1] + INV_TOP:anchor[1] + INV_BOTTOM, anchor[0] - 23:anchor[0] + INV_COLUMNS[-1] + 28]
-            end = any(is_plus(img, *p) for p in cells) or (previous is not None and np.array_equal(view, previous))
-            if end:
+            # Uma rolagem pode se perder: sem o "+", só é o fim quando a vista não muda duas vezes seguidas.
+            still = still + 1 if previous is not None and np.array_equal(view, previous) else 0
+            if still >= 2 or any(is_plus(img, *p) for p in cells):
                 break
             previous = view.copy()
             self.scroll(anchor, -2)
+        else:
+            raise Abort("não cheguei ao fim do inventário")
         self.scroll(anchor, 30)
 
     def exclude_stash_items(self, cube):
         """O preenchimento não pode pegar o que foi guardado no baú."""
         self.park(cube)
         x, y = self.at(cube, CUBE_BAG)
-        excluded = lambda: cv2.minMaxLoc(cv2.matchTemplate(
-            self.grab()[y - 24:y + 25, x - 34:x + 35], load("only_bag"), cv2.TM_CCOEFF_NORMED))[1] >= 0.9
+        excluded = lambda: stash_excluded(self.grab(), cube)
         if excluded():
             return
         self.click((x, y))
@@ -564,7 +599,8 @@ class Game:
                 or not find(img, "sintese")
                 or read_level(img, cube) != self.level
                 or not equipment_mode(img)
-                or patch(img, *self.at(cube, CUBE_UNIQUE_KNOB_OFF), 6).mean() < 110):
+                or patch(img, *self.at(cube, CUBE_UNIQUE_KNOB_OFF), 6).mean() < 110
+                or (self.gear and not stash_excluded(img, cube))):
             raise Abort("o cubo mudou durante o ciclo: nada foi fundido")
 
     def left_level(self, cube, img):
@@ -592,7 +628,10 @@ class Game:
         self.filter = list(wanted)
 
     def synthesize(self, cube, top, dry_run):
-        """Funde em sequência tudo o que o filtro (Comum até o grau `top`) entregar."""
+        """Funde em sequência tudo o que o filtro (Comum até o grau `top`) entregar.
+
+        Devolve True ao criar uma peça de grau marcado para guardar: varra o inventário antes de continuar.
+        """
         wanted = [i <= top and not (i == 4 and self.level == 0) for i in range(9)]  # Lv1~10 não tem Imortal
         self.set_filter(cube, wanted)
         for _ in range(500):
@@ -638,6 +677,9 @@ class Game:
                 raise Abort("não consegui retirar o item (inventário cheio?)")
             self.fusions += 1
             self.log(f"Fundido: 9 {grade}")
+            made = GRADES.index(grade) + 1
+            if self.gear and self.gear_first and made <= top and made in self.gear_grades:
+                return True
 
     def ensure_hero(self):
         """Reabre a janela HERO com Tab, se o usuário permitiu."""
@@ -683,7 +725,11 @@ class Game:
                 if self.gear and self.gear_first and any(grade <= top for grade in self.pending):
                     self.log("Não vou fundir: há item marcado para guardar que ficou no inventário")
                 else:
-                    self.synthesize(self.prepare_cube(), top, dry_run)
+                    while self.synthesize(self.prepare_cube(), top, dry_run):
+                        self.store_gear(dry_run)  # o item novo pode ser marcado: guarda antes de ele virar material
+                        if any(grade <= top for grade in self.pending):
+                            self.log("Parei de fundir: há item marcado para guardar que ficou no inventário")
+                            break
             if self.gear and not (self.gear_first and not self.synthesis):
                 self.store_gear(dry_run)  # o que a síntese criou, ou o que ela deixou para trás
             # Sem liberar espaço nesta volta, repetir não adianta nada.
@@ -1125,7 +1171,7 @@ class App:
 if __name__ == "__main__":
     if "--check" in sys.argv:  # confere se o .exe achou e abriu todos os modelos
         names = ("anvil_on autofill btn_cube btn_stash chest chest_plague chest_stage chest_stage_plague cube_title "
-                 "guardar inv_plus only_bag set_title sintese stash_title").split() + [f"lv{i}" for i in range(len(LEVELS))]
+                 "guardar inv_plus inv_tab only_bag set_title sintese stash_title").split() + [f"lv{i}" for i in range(len(LEVELS))]
         ok = all(load(n) is not None for n in names)
         gear.Ocr().read(np.zeros((60, 200, 3), np.uint8))  # o ocr.ps1 foi junto e o Windows tem OCR
         sys.exit(0 if ok else 1)

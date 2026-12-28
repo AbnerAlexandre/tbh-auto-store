@@ -165,7 +165,7 @@ except b.Fatal as error:
     assert "7" in str(error)
 
 # percorre o inventário: guarda só o tipo e o grau marcados, e para no baú cheio
-def inventory_game(items, used, dry=False):
+def inventory_game(items, used, dry=False, broken={}):
     g = b.Game(threading.Event(), lambda m: None)
     state = {"used": used, "sent": []}
     frame = np.full((1200, 1200, 3), 50, np.uint8)
@@ -177,6 +177,7 @@ def inventory_game(items, used, dry=False):
     b.inventory_cells = lambda img, anchor: cells
     b.is_plus = lambda img, x, y: False
     b.find = lambda img, name: (100, 900)
+    b.inventory_shown = lambda img, anchor: True
     g.select_tab, g.scroll, g.sleep = lambda: (0, 0), lambda *a: None, lambda s: None
     g.read_item = lambda anchor, point: items[cells.index(point)]
     g.stash_used = lambda stash: state["used"]
@@ -188,6 +189,8 @@ def inventory_game(items, used, dry=False):
     g.until = lambda check, seconds=4.0: check()
     g.gear_types, g.gear_grades = {0}, {2, 3}
     b.slot_grade = lambda img, x, y: "Raro"
+    for name, value in broken.items():
+        setattr(b, name, value)
     g.store_gear(dry)
     return g, state["sent"]
 
@@ -200,6 +203,30 @@ g, sent = inventory_game([("unknown",)], 0)
 assert sent == [] and g.pending == {2}, g.pending
 g, sent = inventory_game([bow], 0, dry=True)
 assert sent == [], sent
+
+# varredura falha fechada: sem espaços à vista, nada de seguir para a síntese
+for name, value in (("inventory_cells", lambda img, anchor: []), ("inventory_shown", lambda img, anchor: False)):
+    try:
+        inventory_game([], 0, broken={name: value}); raise SystemExit("deveria abortar: " + name)
+    except b.Abort:
+        pass
+
+# mouse mexido entre apontar e ler: não decide nada sobre o item
+g = b.Game(threading.Event(), lambda m: None)
+g.cursor, g.sleep, g.point_at = (10, 10), lambda s: None, lambda p: None
+b.win32api = type("A", (), {"GetCursorPos": staticmethod(lambda: (70, 10))})
+try:
+    g.read_item((0, 0), (10, 10)); raise SystemExit("deveria abortar")
+except b.Abort:
+    pass
+
+# peça marcada criada pela síntese: para, guarda e só então continua
+g, cube, st = fake_game({"Incomum": 9, "Raro": 8})
+g.gear, g.gear_grades, g.stashes_checked = True, {2}, True
+assert g.synthesize(cube, 2, False) is True and st["crafts"] == ["Incomum"], st
+g, cube, st = fake_game({"Incomum": 9})
+g.gear, g.gear_grades = True, {5}
+assert not g.synthesize(cube, 2, False)
 
 # sem permissão não aperta Tab; com permissão aperta até a HERO aparecer
 g = b.Game(threading.Event(), lambda m: None)
