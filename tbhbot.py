@@ -22,7 +22,7 @@ ctypes.windll.shcore.SetProcessDpiAwareness(2)
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 GAME_TITLE = "TaskBarHero"
-VERSION = "1.1.0"  # igual à tag e à release no GitHub; o que mudou está no CHANGELOG.md
+VERSION = "1.2.0"  # igual à tag e à release no GitHub; o que mudou está no CHANGELOG.md
 HOME = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__))
 LOG = os.path.join(HOME, "tbhbot.log")
 ERROR_SHOT = os.path.join(HOME, "tbhbot_erro.png")  # tela do jogo na última parada

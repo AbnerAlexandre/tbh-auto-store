@@ -53,13 +53,15 @@ Envia para um baú numerado as peças que você marcar:
 - **Raridades:** de Comum a Cósmico.
 - **Quando:** **antes** da síntese (o marcado nunca é fundido) ou **depois** (funde primeiro e guarda o que sobrar).
 
-Ele passa o cursor em cada item do inventário, lê o balão com o OCR do próprio Windows e usa **Ctrl + clique direito** para guardar. Com essa função ligada, o cubo fica em **Excluir itens do baú**, para o preenchimento não pegar o que foi guardado.
+Antes de ler, ele clica no botão de **ordenar** ao lado de Inventário. Itens cuja cor de borda nenhum baú quer são pulados; nos demais ele passa o cursor, lê o balão com o OCR do próprio Windows e usa **Ctrl + clique direito** para guardar. Com essa função ligada, o cubo fica em **Excluir itens do baú**, para o preenchimento não pegar o que foi guardado.
 
 ### Respeita a raridade que você escolher
 
 <img src="docs/filtro.png" alt="Filtro de preenchimento automático do jogo" width="340">
 
 Você escolhe o grau máximo (Comum, Incomum, Raro, Lendário ou Imortal) e o programa ajusta sozinho o filtro da linha do nível escolhido, sempre com **Excluir equipamento único** marcado. Antes de produzir, ele confere a cor dos 9 itens.
+
+O filtro é marcado uma vez com todos os graus até o escolhido e não é mais alterado. A síntese é **uma a uma** (Único); quando o preenchimento vem com menos de 9 itens, acabaram os itens.
 
 ### E mais
 
@@ -72,9 +74,8 @@ Você escolhe o grau máximo (Comum, Incomum, Raro, Lendário ou Imortal) e o pr
 ## O que você precisa
 
 - **Windows 10 ou 11**.
-- **TBH: Task Bar Hero** em **português**, com a janela **HERO** disponível.
+- **TBH: Task Bar Hero** com a janela **HERO** disponível. Os botões são achados por ícone e posição; o balão dos itens é lido em **português ou inglês**. Em outros idiomas, o armazenamento por tipo de peça não funciona.
 - A mesma resolução e escala de interface dos recortes em `templates/` (feitos em um monitor 2560x1440). Em outra configuração, recorte as imagens de novo.
-- Opção **Único** do cubo desligada.
 
 ## Como usar
 

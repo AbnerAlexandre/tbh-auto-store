@@ -55,13 +55,15 @@ Sends the pieces you pick to a numbered stash tab:
 - **Rarities:** Common to Cosmic.
 - **When:** **before** synthesis (marked items are never fused) or **after** it (fuses first, stores what is left).
 
-It hovers each inventory item, reads the tooltip with Windows' own OCR and uses **Ctrl + right-click** to store. While this function is on, the cube is kept on **Excluir itens do baú** (exclude stash items), so auto-fill cannot take what was stored.
+Before reading, it clicks the **sort** button next to Inventory. Items whose border color no stash wants are skipped; for the others it hovers each one, reads the tooltip with Windows' own OCR and uses **Ctrl + right-click** to store. While this function is on, the cube is kept on **Excluir itens do baú** (exclude stash items), so auto-fill cannot take what was stored.
 
 ### Respects the rarity you choose
 
 <img src="docs/filtro.png" alt="The game's auto-fill filter" width="340">
 
 You pick the highest grade (Common, Uncommon, Rare, Legendary or Immortal) and the program sets the filter row of the chosen level, always with **exclude unique equipment** checked. Before crafting, it checks the color of all 9 items.
+
+The filter is set once with every grade up to the chosen one and is not changed again. Synthesis runs **one at a time** (Único); when auto-fill returns fewer than 9 items, there is nothing left.
 
 ### Also
 
@@ -74,9 +76,8 @@ You pick the highest grade (Common, Uncommon, Rare, Legendary or Immortal) and t
 ## Requirements
 
 - **Windows 10 or 11**.
-- **TBH: Task Bar Hero** set to **Portuguese**, with the **HERO** window available.
+- **TBH: Task Bar Hero** with the **HERO** window available. Buttons are found by icon and position; item tooltips are read in **Portuguese or English**. In other languages, storing by piece type does not work.
 - The same resolution and UI scale as the images in `templates/` (cut on a 2560x1440 monitor). On a different setup, cut them again.
-- The cube's **Único** (Unique) toggle off.
 
 ## How to use
 
