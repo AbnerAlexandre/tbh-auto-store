@@ -127,8 +127,24 @@ assert not app.synthesis.get() and app.gear.get() and app.active_rules() == {1: 
 root.destroy()
 with open(b.CONFIG + ".bak", encoding="utf-8-sig") as f:
     assert f.read() == broken
-os.remove(b.CONFIG + ".bak")
+# cópia antiga nunca é sobrescrita, e o que o programa grava ele mesmo aceita de volta
+for text in ("{}", '{"Synthesis": false}', "[" * 100000):
+    with open(b.CONFIG, "w") as f:
+        f.write(text)
+    s = b.load_settings(b.CONFIG)
+    assert s["problem"] and not s["synthesis"], text[:20]
+root = tk.Tk(); root.withdraw()
+app = b.App(root)
+app.minutes.set("10.000000000")
+root.destroy()
+assert not b.load_settings(b.CONFIG)["problem"]
+with open(b.CONFIG + ".bak", encoding="utf-8-sig") as f:
+    assert f.read() == broken
+for name in os.listdir("dev"):
+    if name.startswith("test_config.json"):
+        os.remove("dev/" + name)
 missing = b.load_settings("dev/nao_existe.json")
 assert missing["synthesis"] and not missing["problem"]
-os.remove(b.CONFIG)
+if os.path.exists(b.CONFIG):
+    os.remove(b.CONFIG)
 print("OK")

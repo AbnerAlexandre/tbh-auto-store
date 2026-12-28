@@ -802,11 +802,13 @@ def load_settings(path):
     try:
         with open(path, encoding="utf-8-sig") as f:  # o Bloco de Notas pode gravar com BOM
             saved = json.load(f)
-        if not isinstance(saved, dict) or not isinstance(saved.get("rules", {}), dict):
+        # o programa sempre grava todas as chaves: sem "synthesis" ou com chave estranha, alguém editou errado
+        if (not isinstance(saved, dict) or not isinstance(saved.get("rules", {}), dict)
+                or "synthesis" not in saved or set(saved) - set(settings)):
             raise ValueError
     except FileNotFoundError:
         return settings
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return dict(settings, synthesis=False, problem=True)
 
     limits = {"top": (0, len(GRADES) - 1), "level": (0, len(LEVELS) - 1), "gear_count": (1, 7)}
@@ -855,8 +857,11 @@ class App:
         saved = load_settings(CONFIG)
         self.can_save = True
         if saved["problem"]:
+            backup = CONFIG + ".bak"
+            if os.path.exists(backup):  # a primeira cópia costuma ser a que tem as regras: nunca por cima
+                backup += time.strftime(".%Y%m%d-%H%M%S")
             try:
-                shutil.copyfile(CONFIG, CONFIG + ".bak")
+                shutil.copyfile(CONFIG, backup)
             except OSError:
                 self.can_save = False  # sem cópia, o arquivo do jogador não é sobrescrito
         self.top, self.level = saved["top"], saved["level"]
@@ -1106,7 +1111,7 @@ class App:
         """Grava as escolhas a cada mudança: fechar o programa de qualquer jeito não perde nada."""
         if not self.can_save:
             return
-        settings = {"minutes": self.minutes.get(), "top": self.top, "level": self.level,
+        settings = {"minutes": self.minutes.get()[:8], "top": self.top, "level": self.level,
                     "materials": self.materials.get(), "synthesis": self.synthesis.get(), "gear": self.gear.get(),
                     "gear_count": self.gear_count, "gear_first": self.gear_first, "dry": self.dry.get(),
                     "show": self.show.get(),
