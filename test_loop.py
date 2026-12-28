@@ -263,9 +263,8 @@ def press(point, right=False, wait=0):
 g.click, g.grab, g.park = press, lambda: None, lambda p: None
 g.window = lambda title, button: (0, 0)
 g.select_level = lambda c: order.append("nivel")
-b.slot_filled = lambda img, x, y: False
-b.equipment_mode = lambda img: True
-b.find = lambda img, name: (1, 1) if name == "sintese" else None
+b.find, b.slot_filled = lambda img, name: None, lambda img, x, y: False
+b.synthesis_shown, b.equipment_mode = lambda img, c: True, lambda img, c: True
 b.single_mode = lambda img, c: mode["single"]
 g.prepare_cube()
 assert order == ["modo", "nivel"], order

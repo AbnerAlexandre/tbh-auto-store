@@ -30,20 +30,19 @@ CONFIG = os.path.join(HOME, "tbhbot_config.json")  # escolhas da janela
 THRESHOLD = 0.82
 
 # Deslocamentos em pixels a partir do centro do título de cada janela.
-STASH_ANVIL = (-189, 66)
+STASH_ANVIL, STASH_STORE_ALL = (-189, 66), (61, 578)
 CUBE_FUNC, CUBE_FUNC_SINTESE = (-83, 64), (-61, 106)
 CUBE_LEVEL = (129, 64)
 LEVELS = ["1~10", "10~20", "15~30", "20~40", "30~50", "40~65", "50~65", "65~80", "80~90"]
 CUBE_AUTOFILL, CUBE_AUTOFILL_ARROW, CUBE_AUTOFILL_EQUIP = (-99, 399), (7, 399), (-75, 446)
 CUBE_CRAFT, CUBE_RETURN, CUBE_GEAR = (109, 399), (-109, 322), (11, 455)
 CUBE_UNIQUE_KNOB_OFF = (56, 456)
-CUBE_MODE = (110, 456)  # chave Único/Contínuo
+CUBE_MODE, CUBE_FUNC_ICON = (110, 456), (-155, 64)  # chave Único/Contínuo e ícone da Síntese
 CUBE_BAG = (-138, 454)  # incluir ou não os itens do baú no preenchimento
 STASH_SLOTS = [(-181 + 60 * c, 151 + 60 * r) for r in range(7) for c in range(7)]
 # Inventário, a partir do botão do baú no HERO.
 INV_COLUMNS = [4 + 60 * c for c in range(7)]
 INV_TOP, INV_BOTTOM, INV_MIDDLE, INV_AWAY = -281, -99, (184, -192), (184, -560)
-INV_TAB = (25, -71)
 INV_SORT = (90, -70)  # botão de ordenar os itens, na aba Inventário
 SLOTS = [(dx, dy) for dy in (192, 252, 312) for dx in (-59, 1, 61)]
 MIDDLE = SLOTS[4]
@@ -82,13 +81,18 @@ def find(img, name):
     return x + w // 2, y + h // 2
 
 
-def equipment_mode(img):
-    """Preenchimento em Equipamento: o botão todo e, com mais rigor, o ícone da espada."""
-    point = find(img, "autofill")
-    if not point:
-        return False
-    sword = load("autofill")[:, :29]
-    return cv2.minMaxLoc(cv2.matchTemplate(img, sword, cv2.TM_CCOEFF_NORMED))[1] >= 0.90
+def icon_at(img, cube, offset, name, slack):
+    """O ícone está perto de `offset` do cubo? A folga cobre textos maiores ou menores de outros idiomas."""
+    x, y = cube[0] + offset[0], cube[1] + offset[1]
+    model = load(name)
+    area = img[max(y - 24, 0):y + 24, max(x - slack, 0):x + slack]
+    return (area.shape[0] >= model.shape[0] and area.shape[1] >= model.shape[1]
+            and cv2.minMaxLoc(cv2.matchTemplate(area, model, cv2.TM_CCOEFF_NORMED))[1] >= 0.9)
+
+
+def equipment_mode(img, cube):
+    """Preenchimento em Equipamento: o ícone da espada no botão."""
+    return icon_at(img, cube, CUBE_AUTOFILL, "sword", 90)
 
 
 def single_mode(img, cube):
@@ -165,6 +169,11 @@ def is_plus(img, x, y):
             and cv2.minMaxLoc(cv2.matchTemplate(cell, load("inv_plus"), cv2.TM_CCOEFF_NORMED))[1] >= 0.85)
 
 
+def synthesis_shown(img, cube):
+    """O botão de função do cubo mostra o ícone da Síntese."""
+    return icon_at(img, cube, CUBE_FUNC_ICON, "synth_icon", 60)
+
+
 def stash_excluded(img, cube):
     """O botão do cubo está em "Excluir itens do baú" (só a mochila)."""
     x, y = cube[0] + CUBE_BAG[0], cube[1] + CUBE_BAG[1]
@@ -174,11 +183,11 @@ def stash_excluded(img, cube):
 
 
 def inventory_shown(img, anchor):
-    """A aba Inventário do HERO está aberta (e não Formação ou outra)."""
-    x, y = anchor[0] + INV_TAB[0], anchor[1] + INV_TAB[1]
-    area = img[y - 28:y + 29, x - 72:x + 73]
-    return area.shape[:2] == (57, 145) and cv2.minMaxLoc(
-        cv2.matchTemplate(area, load("inv_tab"), cv2.TM_CCOEFF_NORMED))[1] >= 0.93
+    """A aba Inventário do HERO está aberta: o botão de ordenar só aparece nela."""
+    x, y = anchor[0] + INV_SORT[0], anchor[1] + INV_SORT[1]
+    area = img[y - 20:y + 21, x - 45:x + 46]  # folga para textos de aba de outros idiomas
+    return area.shape[:2] == (41, 91) and cv2.minMaxLoc(
+        cv2.matchTemplate(area, load("inv_sort"), cv2.TM_CCOEFF_NORMED))[1] >= 0.9
 
 
 def find_chests(img):
@@ -350,11 +359,8 @@ class Game:
         self.park(stash)
         if not find(self.grab(), "anvil_on"):
             raise Abort("aba de materiais (bigorna) não ficou selecionada")
-        button = find(self.grab(), "guardar")
-        if not button:
-            raise Abort("botão Guardar Tudo não encontrado")
         self.log("Guardando materiais")
-        self.click(button, wait=1.0)
+        self.click(self.at(stash, STASH_STORE_ALL), wait=1.0)
 
     # equipamentos
     def stash_tabs(self):
@@ -527,11 +533,11 @@ class Game:
             self.click(self.at(panel, SET_CLOSE), wait=1.0)
         cube = self.window("cube_title", "btn_cube")
         self.park(cube)
-        if not find(self.grab(), "sintese"):
+        if not synthesis_shown(self.grab(), cube):
             self.click(self.at(cube, CUBE_FUNC))
             self.click(self.at(cube, CUBE_FUNC_SINTESE))
             self.park(cube)
-            if not find(self.grab(), "sintese"):
+            if not synthesis_shown(self.grab(), cube):
                 raise Abort("não consegui selecionar Síntese no cubo")
         # Antes de qualquer outro clique: no Contínuo o botão de produzir fica aceso com o cubo vazio,
         # e um clique perdido (lista de níveis que não abre) fundiria em lote.
@@ -547,11 +553,11 @@ class Game:
         self.select_level(cube)
         if self.gear:
             self.exclude_stash_items(cube)
-        if not equipment_mode(self.grab()):
+        if not equipment_mode(self.grab(), cube):
             self.click(self.at(cube, CUBE_AUTOFILL_ARROW))
             self.click(self.at(cube, CUBE_AUTOFILL_EQUIP))
             self.park(cube)
-            if not equipment_mode(self.grab()):
+            if not equipment_mode(self.grab(), cube):
                 raise Abort("preenchimento automático não está em Equipamento")
         return cube
 
@@ -621,9 +627,9 @@ class Game:
     def check_cube(self, cube, img):
         """Repete as travas na mesma imagem usada para decidir a fusão."""
         if (find(img, "cube_title") != cube
-                or not find(img, "sintese")
+                or not synthesis_shown(img, cube)
                 or read_level(img, cube) != self.level
-                or not equipment_mode(img)
+                or not equipment_mode(img, cube)
                 or not single_mode(img, cube)
                 or (self.gear and not stash_excluded(img, cube))):
             raise Abort("o cubo mudou durante o ciclo: nada foi fundido")
@@ -993,7 +999,7 @@ class App:
         self.tab_chips = self.chips(body, [str(n) for n in range(1, 8)], 7, lambda i: self.pick("editing", i + 1))
         self.rule_label = self.note(body)
         self.label(body, "Peças")
-        self.type_chips = self.chips(body, [name for name, _ in gear.TYPES], 3, lambda i: self.flip(0, i))
+        self.type_chips = self.chips(body, [name for name, _, _ in gear.TYPES], 3, lambda i: self.flip(0, i))
         self.label(body, "Raridades")
         self.rarity_chips = self.chips(body, gear.ALL_GRADES, 5, lambda i: self.flip(1, i))
         self.chip(body, "Limpar este baú", self.clear_rule).pack(anchor="e", pady=(self.px(4), 0))
@@ -1320,8 +1326,8 @@ class App:
 
 if __name__ == "__main__":
     if "--check" in sys.argv:  # confere se o .exe achou e abriu todos os modelos
-        names = ("anvil_on autofill btn_cube btn_stash chest chest_plague chest_stage chest_stage_plague cube_title "
-                 "guardar inv_plus inv_tab only_bag set_title sintese stash_title").split() + [f"lv{i}" for i in range(len(LEVELS))]
+        names = ("anvil_on btn_cube btn_stash chest chest_plague chest_stage chest_stage_plague cube_title "
+                 "inv_plus inv_sort only_bag set_title stash_title sword synth_icon").split() + [f"lv{i}" for i in range(len(LEVELS))]
         ok = all(load(n) is not None for n in names)
         gear.Ocr().read(np.zeros((60, 200, 3), np.uint8))  # o ocr.ps1 foi junto e o Windows tem OCR
         sys.exit(0 if ok else 1)

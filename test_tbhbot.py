@@ -7,7 +7,7 @@ def crop(name):  # mesma área que o bot captura: a janela do jogo, a partir do 
     return cv2.imread(f"dev/{name}.png")[0:1296, 652:2107]
 
 main, filled, settings = crop("main"), crop("filled"), crop("settings")
-for t in ("cube_title", "stash_title", "sintese", "guardar", "autofill", "btn_stash", "btn_cube", "anvil_on"):
+for t in ("cube_title", "stash_title", "btn_stash", "btn_cube", "anvil_on"):
     assert b.find(main, t), t
 assert not b.find(main, "set_title")
 panel = b.find(settings, "set_title"); assert panel
@@ -42,11 +42,23 @@ b.Game.check_cube(b.Game(None, print), cube, filled)
 two = cv2.imread("dev/two_chests.webp")
 chests = b.find_chests(two)
 assert len(chests) == 2 and chests[0][0] < chests[1][0], chests
-for t in ("cube_title", "stash_title", "sintese", "guardar", "autofill", "btn_stash", "btn_cube", "anvil_on"):
+for t in ("cube_title", "stash_title", "btn_stash", "btn_cube", "anvil_on"):
     assert b.find(two, t), t
-assert b.equipment_mode(main) and b.equipment_mode(filled) and b.equipment_mode(two)
-blank = main.copy(); x, y = b.find(main, "autofill"); blank[y - 14:y + 14, x - 67:x - 38] = blank[y, x - 36]
-assert not b.equipment_mode(blank)
+for img in (main, filled, two):
+    c = b.find(img, "cube_title")
+    assert b.equipment_mode(img, c) and b.synthesis_shown(img, c) and b.single_mode(img, c)
+c = b.find(main, "cube_title")
+blank = main.copy(); x, y = c[0] + b.CUBE_AUTOFILL[0], c[1] + b.CUBE_AUTOFILL[1]
+blank[y - 16:y + 16, x - 90:x + 20] = blank[y, x + 20]
+assert not b.equipment_mode(blank, c)
+# chave em Contínuo (quadro real): reconhecida, e o resto do cubo continua legível
+continuous = cv2.imread("dev/cube_continuous.png"); c = b.find(continuous, "cube_title")
+assert not b.single_mode(continuous, c) and b.synthesis_shown(continuous, c) and b.equipment_mode(continuous, c)
+# balão com o jogo em inglês
+import gear
+for name, kind in (("Long Sword", 0), ("Wooden Arrow", 1), ("Chain Mail", 3), ("Copper Ring", 8)):
+    assert gear.classify([(100, 50, name), (80, 90, "Rare Grade")], (0, 60)) == ("equip", kind, 2), name
+assert gear.classify([(100, 50, "Goblin Leather"), (80, 90, "Common Grade")], (0, 60)) == ("other",)
 # cores de cada grau (medidas no filtro e no baú); acima de Imortal nunca é reconhecido
 cube_un = cv2.imread("dev/cube_uncommon.png")  # parada real: o desenho cobria os cantos
 assert [b.slot_grade(cube_un, x, y) for y in (591, 651, 711) for x in (1151, 1211, 1271)] == ["Incomum"] * 9
@@ -147,4 +159,6 @@ missing = b.load_settings("dev/nao_existe.json")
 assert missing["synthesis"] and not missing["problem"]
 if os.path.exists(b.CONFIG):
     os.remove(b.CONFIG)
+hero = cv2.imread("dev/stash_tabs.png")
+assert b.inventory_shown(hero, b.find(hero, "btn_stash"))
 print("OK")

@@ -12,12 +12,13 @@ import numpy as np
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 
-# (nome na tela, primeira palavra dos nomes de item do jogo)
-TYPES = [("Arma principal", "espada lamina cutlass rapieira arco cajado cetro besta machado"),
-         ("Arma secundária", "flecha orbe tomo virote machadinha broquel escudo"),
-         ("Capacete", "elmo capacete"), ("Armadura", "armadura peitoral cota"), ("Luvas", "luvas"),
-         ("Botas", "botas"), ("Amuleto", "amuleto pingente"), ("Brinco", "brinco"), ("Anel", "anel"),
-         ("Braçadeira", "bracadeira bracelete")]
+# (nome na janela, primeira palavra dos nomes em português, última palavra dos nomes em inglês)
+TYPES = [("Arma principal", "espada lamina cutlass rapieira arco cajado cetro besta machado",
+          "sword blade cutlas rapier bow staff scepter crossbow axe"),
+         ("Arma secundária", "flecha orbe tomo virote machadinha broquel escudo", "arrow orb tome bolt hatchet buckler shield"),
+         ("Capacete", "elmo capacete", "helmet"), ("Armadura", "armadura peitoral cota", "armor plate mail"),
+         ("Luvas", "luvas", "gloves"), ("Botas", "botas", "boots"), ("Amuleto", "amuleto pingente", "amulet pendant"),
+         ("Brinco", "brinco", "earring"), ("Anel", "anel", "ring"), ("Braçadeira", "bracadeira bracelete", "bracer")]
 ALL_GRADES = ["Comum", "Incomum", "Raro", "Lendário", "Imortal", "Arcano", "Além", "Celestial", "Divino", "Cósmico"]
 CAPACITY = 49  # espaços de um baú: 7 x 7
 
@@ -27,18 +28,23 @@ def norm(text):
     return "".join(c for c in text if not unicodedata.combining(c)).strip()
 
 
-TYPE_WORDS = {word: i for i, (_, words) in enumerate(TYPES) for word in words.split()}
+TYPE_WORDS = {word: i for i, (_, words, _) in enumerate(TYPES) for word in words.split()}
+EN_TYPE_WORDS = {word: i for i, (_, _, words) in enumerate(TYPES) for word in words.split()}
 GRADE_WORDS = {norm(name): i for i, name in enumerate(ALL_GRADES)}
+EN_GRADE_WORDS = {name: i for i, name in enumerate(
+    "common uncommon rare legendary immortal arcana beyond celestial divine cosmic".split())}
 
 
 def grade_line(lines, cursor):
-    """(x, y, grau) da linha "Grau ..." do balão do item apontado, ou None."""
+    """(x, y, grau, inglês) da linha de grau do balão do item apontado, ou None."""
     grades = []
     for x, y, text in lines:
-        match = re.match(r"grau\s+(\w+)", norm(text))
+        portuguese = re.match(r"grau\s+(\w+)", norm(text))
+        english = re.match(r"(\w+)\s+grade", norm(text))
+        match, words = (portuguese, GRADE_WORDS) if portuguese else (english, EN_GRADE_WORDS)
         # O balão do item equipado abre mais longe do cursor que o do item apontado.
-        if match and match.group(1) in GRADE_WORDS and abs(x - cursor[0]) < 330 and abs(y - cursor[1]) < 400:
-            grades.append(((x - cursor[0]) ** 2 + (y - cursor[1]) ** 2, x, y, GRADE_WORDS[match.group(1)]))
+        if match and match.group(1) in words and abs(x - cursor[0]) < 330 and abs(y - cursor[1]) < 400:
+            grades.append(((x - cursor[0]) ** 2 + (y - cursor[1]) ** 2, x, y, words[match.group(1)], bool(english)))
     return min(grades)[1:] if grades else None
 
 
@@ -50,15 +56,16 @@ def classify(lines, cursor):
     found = grade_line(lines, cursor)
     if not found:
         return ("unknown",)
-    gx, gy, grade = found
+    gx, gy, grade, english = found
     titles = [(y, text) for x, y, text in lines if abs(x - gx) < 200 and gy - 110 < y < gy - 10]
     words = norm(max(titles)[1]).split() if titles else []
     if len(words) > 1 and words[0] in ("grande", "grandes"):
         words = words[1:]
-    close = difflib.get_close_matches(words[0], TYPE_WORDS, 1, 0.85) if words else []
+    table = EN_TYPE_WORDS if english else TYPE_WORDS
+    close = difflib.get_close_matches(words[-1 if english else 0], table, 1, 0.85) if words else []
     if close:
-        return "equip", TYPE_WORDS[close[0]], grade
-    wearable = any(norm(text).startswith("requer") and abs(x - gx) < 280 and 0 < y - gy < 600 for x, y, text in lines)
+        return "equip", table[close[0]], grade
+    wearable = any(norm(text).startswith(("requer", "requires")) and abs(x - gx) < 280 and 0 < y - gy < 600 for x, y, text in lines)
     return ("unknown",) if wearable or not words else ("other",)
 
 
