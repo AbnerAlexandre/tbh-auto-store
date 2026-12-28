@@ -727,6 +727,7 @@ def save_error_shot(game):
 BG, CARD, LINE, TEXT, MUTED = "#14161c", "#1d2029", "#2c3040", "#e8e9ee", "#8b90a3"
 GOLD, GREEN, RED = "#f5b942", "#2fa66a", "#d1495b"
 GRADE_COLORS = ["#8d929e", "#3f9e4d", "#3b7dd8", "#d9822b", "#c0392b"]
+RARITY_COLORS = GRADE_COLORS + ["#8e44ad", "#c2185b", "#3aa6c4", "#b8962e", "#4b3f8f"]  # as dez do jogo
 FONT = "Segoe UI"
 
 
@@ -745,20 +746,74 @@ class App:
         root.configure(bg=BG)
         root.resizable(False, False)
         root.attributes("-topmost", True)
+        self.locked = []  # controles travados enquanto o bot roda
+        self.sections = []  # (variável, botão, cartão, corpo)
+        self.minutes = tk.StringVar(value="10")
+        self.materials = tk.BooleanVar(value=True)
+        self.synthesis = tk.BooleanVar(value=True)
+        self.gear = tk.BooleanVar(value=False)
+        self.gear_count, self.gear_tab = 7, 1
+        self.gear_types, self.gear_grades = set(), set()
+        self.gear_first = True
+        self.dry = tk.BooleanVar(value=False)
+        self.show = tk.BooleanVar(value=True)
         body = tk.Frame(root, bg=BG, padx=self.px(16), pady=self.px(12))
         body.pack()
 
         header = tk.Frame(body, bg=BG)
-        header.pack(fill="x")
+        header.grid(row=0, column=0, columnspan=2, sticky="ew")
         tk.Label(header, text="TBH Bot", bg=BG, fg=GOLD, font=(FONT, 18, "bold")).pack(side="left")
         self.status = tk.Label(header, bg=CARD, fg=MUTED, font=(FONT, 10, "bold"), padx=self.px(10), pady=self.px(4))
         self.status.pack(side="right")
 
-        card = self.card(body, "REPETIR A CADA")
+        left = tk.Frame(body, bg=BG)
+        left.grid(row=1, column=0, sticky="n", padx=(0, self.px(8)))
+        right = tk.Frame(body, bg=BG)
+        right.grid(row=1, column=1, sticky="n", padx=(self.px(8), 0))
+        self.build_functions(left)
+        self.build_control(right)
+        self.refresh()
+        self.esc_down = False
+        self.poll_esc()
+        self.tick()
+
+    def build_functions(self, parent):
+        self.section(parent, "Abrir baús", None, "De estágio, comuns e da peste.")
+        self.section(parent, "Guardar materiais", self.materials, "Aba da bigorna (DLC). Desligue se você não tem.")
+
+        body = self.section(parent, "Fazer a síntese", self.synthesis, None)
+        self.label(body, "Nível")
+        self.level_chips = self.chips(body, LEVELS, 5, self.choose_level)
+        self.label(body, "Fundir até a raridade")
+        self.grade_chips = self.chips(body, GRADES, 5, self.choose)
+        self.hint = tk.Label(body, bg=CARD, fg=MUTED, font=(FONT, 9), anchor="w", justify="left", wraplength=self.px(380))
+        self.hint.pack(fill="x", pady=(self.px(4), 0))
+
+        body = self.section(parent, "Guardar equipamentos", self.gear, None)
+        row = tk.Frame(body, bg=CARD)
+        row.pack(fill="x")
+        tk.Label(row, text="Baús numerados que você tem", bg=CARD, fg=TEXT, font=(FONT, 9)).pack(side="left")
+        self.chip(row, "+", lambda: self.count_tabs(1)).pack(side="right")
+        self.count_label = tk.Label(row, bg=CARD, fg=TEXT, width=3, font=(FONT, 12, "bold"))
+        self.count_label.pack(side="right")
+        self.chip(row, "−", lambda: self.count_tabs(-1)).pack(side="right")
+        self.label(body, "Guardar no baú número")
+        self.tab_chips = self.chips(body, [str(n) for n in range(1, 8)], 7, lambda i: self.pick("gear_tab", i + 1))
+        self.label(body, "Que peças guardar")
+        self.type_chips = self.chips(body, [name for name, _ in gear.TYPES], 3, lambda i: self.flip(self.gear_types, i))
+        self.label(body, "De quais raridades")
+        self.rarity_chips = self.chips(body, gear.ALL_GRADES, 5, lambda i: self.flip(self.gear_grades, i))
+        self.label(body, "Quando guardar")
+        self.when_chips = self.chips(body, ["Antes da síntese", "Depois da síntese"], 2,
+                                     lambda i: self.pick("gear_first", i == 0))
+        self.when_hint = tk.Label(body, bg=CARD, fg=MUTED, font=(FONT, 9), anchor="w", justify="left",
+                                  wraplength=self.px(380))
+        self.when_hint.pack(fill="x", pady=(self.px(4), 0))
+
+    def build_control(self, parent):
+        card = self.card(parent, "REPETIR A CADA")
         row = tk.Frame(card, bg=CARD)
         row.pack(fill="x")
-        self.minutes = tk.StringVar(value="10")
-        self.locked = []  # controles travados enquanto o bot roda
         self.chip(row, "−", lambda: self.step(-5)).pack(side="left")
         self.entry = tk.Entry(row, textvariable=self.minutes, width=5, justify="center", relief="flat", bg=BG, fg=TEXT,
                               insertbackground=TEXT, disabledbackground=BG, disabledforeground=MUTED, font=(FONT, 16, "bold"))
@@ -768,86 +823,96 @@ class App:
         for value in (60, 40, 20, 10):
             self.chip(row, str(value), lambda v=value: self.set_minutes(v)).pack(side="right", padx=(self.px(4), 0))
 
-        card = self.card(body, "NÍVEL DA SÍNTESE")
-        row = tk.Frame(card, bg=CARD)
-        row.pack(fill="x")
-        self.level_chips = []
-        for i, name in enumerate(LEVELS):
-            chip = self.chip(row, name, lambda i=i: self.choose_level(i))
-            chip.grid(row=i // 5, column=i % 5, sticky="ew", padx=self.px(2), pady=self.px(2))
-            row.columnconfigure(i % 5, weight=1, uniform="level")
-            self.level_chips.append(chip)
+        card = self.card(parent, "NESTE CICLO")
+        self.summary = [tk.Label(card, bg=CARD, font=(FONT, 10), anchor="w") for _ in range(4)]
+        for line in self.summary:
+            line.pack(fill="x")
 
-        card = self.card(body, "FUNDIR ATÉ A RARIDADE")
-        row = tk.Frame(card, bg=CARD)
-        row.pack(fill="x")
-        self.grade_chips = []
-        for i, name in enumerate(GRADES):
-            chip = self.chip(row, name, lambda i=i: self.choose(i))
-            chip.pack(side="left", expand=True, fill="x", padx=self.px(2))
-            self.grade_chips.append(chip)
-        self.hint = tk.Label(card, bg=CARD, fg=MUTED, font=(FONT, 9), anchor="w")
-        self.hint.pack(fill="x", pady=(self.px(6), 0))
-
-        self.dry = tk.BooleanVar(value=False)
-        check = tk.Checkbutton(body, text="Simular (não funde nem guarda equipamento)", variable=self.dry, bg=BG, fg=TEXT, selectcolor=CARD,
-                               activebackground=BG, activeforeground=TEXT, font=(FONT, 10), bd=0, highlightthickness=0)
-        check.pack(anchor="w", pady=(self.px(10), 0))
-        self.locked.append(check)
-        self.materials, self.synthesis = tk.BooleanVar(value=True), tk.BooleanVar(value=True)
-        for text, var in (("Guardar materiais (aba da DLC)", self.materials), ("Fazer a síntese", self.synthesis)):
-            check = tk.Checkbutton(body, text=text, variable=var, bg=BG, fg=TEXT, selectcolor=CARD, activebackground=BG,
-                                   activeforeground=TEXT, font=(FONT, 10), bd=0, highlightthickness=0)
-            check.pack(anchor="w")
+        for text, var in (("Simular (não funde nem guarda equipamento)", self.dry),
+                          ("Abrir o jogo se estiver atrás de outra janela", self.show)):
+            check = tk.Checkbutton(parent, text=text, variable=var, command=self.refresh, bg=BG, fg=TEXT, selectcolor=CARD,
+                                   activebackground=BG, activeforeground=TEXT, font=(FONT, 10), bd=0, highlightthickness=0)
+            check.pack(anchor="w", pady=(self.px(6), 0))
             self.locked.append(check)
-        self.show = tk.BooleanVar(value=True)
-        check = tk.Checkbutton(body, text="Abrir o jogo se estiver atrás de outra janela", variable=self.show, bg=BG,
-                               fg=TEXT, selectcolor=CARD, activebackground=BG, activeforeground=TEXT, font=(FONT, 10),
-                               bd=0, highlightthickness=0)
-        check.pack(anchor="w")
-        self.locked.append(check)
 
-        self.button = tk.Button(body, command=self.toggle, relief="flat", bd=0, fg="white", activeforeground="white",
+        self.button = tk.Button(parent, command=self.toggle, relief="flat", bd=0, fg="white", activeforeground="white",
                                 font=(FONT, 14, "bold"), cursor="hand2", pady=self.px(6))
         self.button.pack(fill="x", pady=self.px(10))
 
-        row = tk.Frame(body, bg=BG)
+        row = tk.Frame(parent, bg=BG)
         row.pack(fill="x")
         self.chest_count = self.stat(row, "baús abertos", 0)
-        self.fusion_count = self.stat(row, "fusões feitas", 1)
+        self.stored_count = self.stat(row, "itens guardados", 1)
+        self.fusion_count = self.stat(row, "fusões feitas", 2)
 
-        self.text = tk.Text(body, width=54, height=9, state="disabled", font=("Consolas", 9), bg=CARD, fg=TEXT,
+        self.text = tk.Text(parent, width=54, height=16, state="disabled", font=("Consolas", 9), bg=CARD, fg=TEXT,
                             relief="flat", padx=self.px(8), pady=self.px(6), wrap="word")
         self.text.pack(fill="x", pady=(self.px(10), self.px(6)))
         for tag, color in (("bad", RED), ("good", GREEN)):
             self.text.tag_configure(tag, foreground=color)
-        tk.Label(body, text="ESC liga e desliga, mesmo com outro programa em foco.", bg=BG, fg=MUTED,
+        tk.Label(parent, text="ESC liga e desliga, mesmo com outro programa em foco.", bg=BG, fg=MUTED,
                  font=(FONT, 9)).pack()
-        self.choose_level(self.level)
-        self.esc_down = False
-        self.poll_esc()
-        self.tick()
 
     # peças visuais
     def px(self, value):
         return round(value * self.k)
 
     def card(self, parent, title):
-        card = tk.Frame(parent, bg=CARD, padx=self.px(12), pady=self.px(10), highlightbackground=LINE, highlightthickness=1)
+        card = tk.Frame(parent, bg=CARD, padx=self.px(12), pady=self.px(8), highlightbackground=LINE, highlightthickness=1)
         card.pack(fill="x", pady=(self.px(10), 0))
-        tk.Label(card, text=title, bg=CARD, fg=MUTED, font=(FONT, 9, "bold")).pack(anchor="w", pady=(0, self.px(6)))
+        tk.Label(card, text=title, bg=CARD, fg=MUTED, font=(FONT, 9, "bold")).pack(anchor="w", pady=(0, self.px(4)))
         return card
+
+    def section(self, parent, title, var, subtitle):
+        """Bloco de uma função: botão de liga/desliga no título; desligado, as opções somem."""
+        card = tk.Frame(parent, bg=CARD, padx=self.px(12), pady=self.px(8), highlightthickness=2)
+        card.pack(fill="x", pady=(self.px(10), 0))
+        row = tk.Frame(card, bg=CARD)
+        row.pack(fill="x")
+        name = tk.Label(row, text=title, bg=CARD, font=(FONT, 11, "bold"))
+        name.pack(side="left")
+        switch = tk.Button(row, relief="flat", bd=0, width=13, font=(FONT, 9, "bold"), pady=self.px(2))
+        switch.pack(side="right")
+        if var is None:
+            switch.configure(text="SEMPRE", bg=LINE, fg=MUTED, activebackground=LINE, activeforeground=MUTED)
+        else:
+            switch.configure(cursor="hand2", command=lambda: (var.set(not var.get()), self.refresh()))
+            self.locked.append(switch)
+        body = tk.Frame(card, bg=CARD, width=self.px(390))
+        if subtitle:
+            tk.Label(card, text=subtitle, bg=CARD, fg=MUTED, font=(FONT, 9), anchor="w").pack(fill="x")
+        self.sections.append((var, switch, card, name, body))
+        return body
+
+    def label(self, parent, text):
+        tk.Label(parent, text=text.upper(), bg=CARD, fg=MUTED, font=(FONT, 8, "bold")).pack(anchor="w", pady=(self.px(6), self.px(2)))
+
+    def chips(self, parent, names, columns, command):
+        row = tk.Frame(parent, bg=CARD)
+        row.pack(fill="x")
+        chips = []
+        for i, name in enumerate(names):
+            chip = self.chip(row, name, lambda i=i: command(i))
+            chip.grid(row=i // columns, column=i % columns, sticky="ew", padx=self.px(2), pady=self.px(2))
+            row.columnconfigure(i % columns, weight=1, uniform="chip")
+            chips.append(chip)
+        return chips
 
     def chip(self, parent, text, command):
         chip = tk.Button(parent, text=text, command=command, relief="flat", bd=0, bg=LINE, fg=TEXT, cursor="hand2",
                          activebackground=GOLD, activeforeground=BG, disabledforeground=MUTED,
-                         font=(FONT, 10, "bold"), padx=self.px(8), pady=self.px(3))
+                         font=(FONT, 9, "bold"), padx=self.px(6), pady=self.px(2))
         self.locked.append(chip)
         return chip
 
+    def paint(self, chip, on, color=None, text="white"):
+        color = color or GOLD
+        chip.configure(bg=color if on else LINE, fg=(BG if color == GOLD else text) if on else MUTED,
+                       disabledforeground=(BG if color == GOLD else text) if on else MUTED)
+
     def stat(self, parent, label, column):
         box = tk.Frame(parent, bg=CARD, pady=self.px(6))
-        box.grid(row=0, column=column, sticky="ew", padx=(0, self.px(5)) if column == 0 else (self.px(5), 0))
+        box.grid(row=0, column=column, sticky="ew", padx=self.px(3))
         parent.columnconfigure(column, weight=1, uniform="stat")
         value = tk.Label(box, text="0", bg=CARD, fg=TEXT, font=(FONT, 16, "bold"))
         value.pack()
@@ -858,6 +923,87 @@ class App:
     def set_minutes(self, value):
         self.minutes.set(f"{value:g}")
 
+    def choose(self, top):
+        self.top = top
+        self.refresh()
+
+    def choose_level(self, level):
+        self.level = level
+        self.refresh()
+
+    def pick(self, name, value):
+        setattr(self, name, value)
+        self.refresh()
+
+    def flip(self, chosen, index):
+        chosen.symmetric_difference_update({index})
+        self.refresh()
+
+    def count_tabs(self, delta):
+        self.gear_count = min(max(self.gear_count + delta, 1), 7)
+        self.gear_tab = min(self.gear_tab, self.gear_count)
+        self.refresh()
+
+    def fuse_top(self):
+        return min(self.top, 3) if self.level == 0 else self.top  # Lv1~10 não tem Imortal
+
+    def refresh(self):
+        """Redesenha o que está ligado, escolhido e o resumo do ciclo."""
+        for var, switch, card, name, body in self.sections:
+            on = var is None or var.get()
+            card.configure(highlightbackground=GREEN if on else LINE, highlightcolor=GREEN if on else LINE)
+            name.configure(fg=TEXT if on else MUTED)
+            if var is not None:
+                switch.configure(text="● LIGADO" if on else "○ DESLIGADO", bg=GREEN if on else LINE,
+                                 fg="white" if on else MUTED, activebackground=GREEN if on else LINE,
+                                 activeforeground="white", disabledforeground="white" if on else MUTED)
+                if on and body.winfo_children():
+                    body.pack(fill="x")
+                else:
+                    body.pack_forget()
+        for i, chip in enumerate(self.level_chips):
+            self.paint(chip, i == self.level)
+        top = self.fuse_top()
+        for i, chip in enumerate(self.grade_chips):
+            self.paint(chip, i <= top, GRADE_COLORS[i])
+        risky = top >= 3
+        self.hint.configure(fg=GOLD if risky else MUTED,
+                            text=("Atenção: vai destruir itens " + " e ".join(GRADES[3:top + 1]) + ".") if risky
+                            else f"Funde de Comum até {GRADES[top]}, sem equipamento único.")
+        self.count_label.configure(text=str(self.gear_count))
+        for i, chip in enumerate(self.tab_chips):
+            self.paint(chip, i + 1 == self.gear_tab)
+            chip.grid() if i < self.gear_count else chip.grid_remove()
+        for i, chip in enumerate(self.type_chips):
+            self.paint(chip, i in self.gear_types)
+        for i, chip in enumerate(self.rarity_chips):
+            self.paint(chip, i in self.gear_grades, RARITY_COLORS[i])
+        for i, chip in enumerate(self.when_chips):
+            self.paint(chip, (i == 0) == self.gear_first)
+        self.when_hint.configure(text="O que estiver marcado é guardado primeiro e não é fundido." if self.gear_first
+                                 else "Funde primeiro: item marcado dentro da raridade da síntese pode ser destruído.",
+                                 fg=MUTED if self.gear_first else GOLD)
+        self.refresh_summary()
+
+    def gear_ready(self):
+        return bool(self.gear_types and self.gear_grades)
+
+    def refresh_summary(self):
+        synthesis, storing = self.synthesis.get(), self.gear.get()
+        sim = " (simulação)" if self.dry.get() else ""
+        materials = ("Guardar materiais", self.materials.get())
+        if not storing:
+            gear_line = ("Guardar equipamentos", False)
+        elif self.gear_ready():
+            gear_line = (f"Guardar equipamentos no baú {self.gear_tab}{sim}", True)
+        else:
+            gear_line = ("Guardar equipamentos: escolha peças e raridades", None)
+        fuse = (f"Síntese Lv{LEVELS[self.level]} até {GRADES[self.fuse_top()]}{sim}" if synthesis else "Síntese", synthesis)
+        steps = [("Abrir baús", True), materials] + ([gear_line, fuse] if self.gear_first else [fuse, gear_line])
+        for line, (text, on) in zip(self.summary, steps):
+            mark, color = ("!", GOLD) if on is None else ("✔", TEXT) if on else ("✖", MUTED)
+            line.configure(text=f"{mark}  {text}" + ("" if on is not False else " — desligado"), fg=color)
+
     def read_minutes(self):
         try:
             value = float(self.minutes.get().replace(",", "."))
@@ -867,25 +1013,6 @@ class App:
 
     def step(self, delta):
         self.set_minutes(min(max((self.read_minutes() or 10) + delta, 1), 1440))
-
-    def choose(self, top):
-        self.top = top
-        for i, chip in enumerate(self.grade_chips):
-            chip.configure(bg=GRADE_COLORS[i] if i <= top else LINE, fg="white" if i <= top else MUTED,
-                           disabledforeground="white" if i <= top else MUTED)
-        if self.level == 0:
-            top = min(top, 3)  # Lv1~10 não tem Imortal
-        risky = top >= 3
-        self.hint.configure(fg=GOLD if risky else MUTED,
-                            text=("Atenção: vai destruir itens " + " e ".join(GRADES[3:top + 1]) + ".") if risky
-                            else f"Funde de Comum até {GRADES[top]}. Lv{LEVELS[self.level]}, sem equipamento único.")
-
-    def choose_level(self, level):
-        self.level = level
-        for i, chip in enumerate(self.level_chips):
-            chip.configure(bg=GOLD if i == level else LINE, fg=BG if i == level else MUTED,
-                           disabledforeground=BG if i == level else MUTED)
-        self.choose(self.top)
 
     def poll_esc(self):
         down = bool(win32api.GetAsyncKeyState(win32con.VK_ESCAPE) & 0x8000)
@@ -914,6 +1041,7 @@ class App:
         if self.game:
             self.chest_count.configure(text=str(self.game.chests))
             self.fusion_count.configure(text=str(self.game.fusions))
+            self.stored_count.configure(text=str(self.game.stored))
         self.root.after(200, self.tick)
 
     def log(self, message):
@@ -944,7 +1072,10 @@ class App:
         if minutes is None:
             self.log("Minutos inválidos (use de 0,5 a 1440)")
             return
-        top = min(self.top, 3) if self.level == 0 else self.top
+        if self.gear.get() and not self.gear_ready():
+            self.log("PAREI: escolha que peças e raridades guardar, ou desligue Guardar equipamentos")
+            return
+        top = self.fuse_top()
         if top >= 3 and self.synthesis.get() and not self.dry.get():
             self.asking = True
             yes = messagebox.askyesno(
@@ -959,6 +1090,9 @@ class App:
         self.game.may_show = self.show.get()
         self.game.level = self.level
         self.game.materials, self.game.synthesis = self.materials.get(), self.synthesis.get()
+        self.game.gear, self.game.gear_first = self.gear.get(), self.gear_first
+        self.game.gear_count, self.game.gear_tab = self.gear_count, self.gear_tab
+        self.game.gear_types, self.game.gear_grades = set(self.gear_types), set(self.gear_grades)
         self.worker = threading.Thread(target=self.run, args=(self.game, minutes, self.top, self.dry.get()), daemon=True)
         self.worker.start()
 
