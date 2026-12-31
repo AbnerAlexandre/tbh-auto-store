@@ -6,6 +6,7 @@ Versões no formato [SemVer](https://semver.org/lang/pt-BR/). Cada uma tem uma t
 
 - Corrige "não consegui selecionar o nível": o nível certo não era reconhecido em certas posições da janela.
 - Depois de ordenar, a varredura para no primeiro espaço vazio ou grau abaixo dos marcados, sem rolar até o fim.
+- Lê os balões com título ou grau coloridos que saíam como "não consegui ler um item".
 - Janela e registro em português ou inglês: botões PT / EN no topo; a escolha fica salva.
 
 ## 1.2.0 - 2026-12-28

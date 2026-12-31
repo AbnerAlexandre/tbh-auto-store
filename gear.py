@@ -72,25 +72,43 @@ def classify(lines, cursor):
     return ("unknown",) if wearable or not words else ("other",)
 
 
-def identify(ocr, img, cursor):
-    """Classifica o balão na imagem; nos graus altos o título brilhante pede uma segunda leitura."""
-    lines = ocr.read(img)
-    result = classify(lines, cursor)
-    found = grade_line(lines, cursor)
-    if result[0] == "equip" or not found:
-        return result
+def reread_title(ocr, img, cursor, lines, found):
+    """Nos graus altos o título brilhante pede uma segunda leitura só dele."""
     gx, gy = found[:2]
     title = img[max(gy - 62, 0):max(gy - 22, 0), max(gx - 130, 0):gx + 190]
     if not title.size:
-        return result
+        return None
     # Só as letras brancas, em preto sobre branco, ampliadas.
     white = cv2.inRange(cv2.cvtColor(title, cv2.COLOR_BGR2HSV), (0, 0, 215), (180, 70, 255))
     white = cv2.copyMakeBorder(255 - cv2.resize(white, None, fx=3, fy=3), 40, 40, 40, 40, cv2.BORDER_CONSTANT, value=255)
     text = " ".join(t for _, _, t in ocr.read(white))
     if not text:
-        return result
+        return None
     others = [line for line in lines if not (abs(line[0] - gx) < 200 and gy - 110 < line[1] < gy - 10)]
     return classify(others + [(gx, gy - 42, text)], cursor)
+
+
+def identify(ocr, img, cursor):
+    """Classifica o balão na imagem. Se não saiu equipamento, tenta o título sozinho e, por último, a área em
+    volta com o canal mais forte invertido: o OCR perde letras coloridas sobre preto (título e grau)."""
+    lines = ocr.read(img)
+    result = classify(lines, cursor)
+    found = grade_line(lines, cursor)
+    if result[0] != "equip" and found:
+        result = reread_title(ocr, img, cursor, lines, found) or result
+    if result[0] == "equip":
+        return result
+    x, y = max(cursor[0] - 350, 0), max(cursor[1] - 420, 0)
+    area = img[y:cursor[1] + 60, x:cursor[0] + 400]
+    if not area.size:
+        return result
+    text = cv2.cvtColor(cv2.resize(255 - area.max(axis=2), None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC),
+                        cv2.COLOR_GRAY2BGR)
+    lines = [(lx // 2 + x, ly // 2 + y, t) for lx, ly, t in ocr.read(text)]
+    again, anchor = classify(lines, cursor), grade_line(lines, cursor)
+    if found and anchor and (abs(anchor[0] - found[0]) > 30 or abs(anchor[1] - found[1]) > 30):
+        return result  # a segunda leitura se apoiou em outro balão (o do item equipado, ao lado)
+    return again if again[0] == "equip" or result[0] == "unknown" else result
 
 
 # Regra de um baú: (peças, raridades). Grupo vazio = qualquer; os dois vazios = o baú não recebe nada.

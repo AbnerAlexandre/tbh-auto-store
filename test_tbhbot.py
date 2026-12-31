@@ -203,4 +203,14 @@ assert b.load_settings(b.CONFIG)["language"] == "en" and not b.load_settings(b.C
 app.set_language("pt")
 root.update()
 assert app.button.cget("text") == "LIGAR  (ESC)"
+# letras coloridas que o OCR perdia (paradas reais): título laranja, material com título dourado, grau vermelho
+import gear
+ocr = gear.Ocr()
+def told(name, cursor):
+    return gear.identify(ocr, cv2.copyMakeBorder(cv2.imread(f"dev/tt_{name}.png"), 0, 0, 0, 0, cv2.BORDER_CONSTANT), cursor)
+boots = cv2.imread("dev/tooltip_boots.png")  # o cursor não para sempre no mesmo ponto do item
+assert [gear.identify(ocr, boots, p) for p in ((596, 566), (596, 626), (602, 602))] == [("equip", 5, 8)] * 3
+assert told("cetro", (10, 290)) == ("equip", 0, 4)
+assert told("reliquia", (350, 420)) == ("other",)
+assert told("machado", (300, 400)) == ("equip", 0, 3)
 print("OK")
