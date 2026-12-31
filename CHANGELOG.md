@@ -4,6 +4,8 @@ Versões no formato [SemVer](https://semver.org/lang/pt-BR/). Cada uma tem uma t
 
 ## 1.3.0 - ainda não publicado
 
+- Corrige "não consegui selecionar o nível": o nível certo não era reconhecido em certas posições da janela.
+- Depois de ordenar, a varredura para no primeiro espaço vazio ou grau abaixo dos marcados, sem rolar até o fim.
 - Janela e registro em português ou inglês: botões PT / EN no topo; a escolha fica salva.
 
 ## 1.2.0 - 2026-12-28

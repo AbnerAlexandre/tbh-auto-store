@@ -221,6 +221,33 @@ assert g.clicked == [b.Game.at((100, 900), b.INV_SORT)], g.clicked  # ordena ant
 g, sent = inventory_game([bow], 0, rules={1: (set(), {5})})
 assert sent == [] and g.hovered == [], g.hovered
 
+# ordenado: espaço vazio ou grau abaixo dos marcados encerra sem rolar até o fim
+def scans(grades, empty=(), rules=None):
+    rolled = []
+    def colors(img, x, y):
+        return grades[(x - 100) // 60]
+    def filled(img, x, y):
+        return (x - 100) // 60 not in empty
+    real = b.slot_filled
+    b.slot_filled = filled
+    g = b.Game(threading.Event(), lambda m: None)
+    b.inventory_cells = lambda img, anchor: [(100 + 60 * i, 600) for i in range(len(grades))]
+    b.find, b.inventory_shown, b.is_plus, b.slot_grade = lambda i, n: (100, 900), lambda i, a: True, lambda i, x, y: False, colors
+    g.grab = lambda: np.zeros((1200, 1200, 3), np.uint8)
+    g.window, g.park, g.sleep = lambda t, n: (0, 0), lambda p: None, lambda s: None
+    g.click, g.point_at, g.scroll = lambda p, **k: None, lambda p: None, lambda a, n: rolled.append(n)
+    g.read_item = lambda a, p: ("other",)
+    g.gear_rules = rules or {1: ({0}, {3})}
+    g.store_gear(False)
+    b.slot_filled = real
+    return rolled.count(-2)
+assert scans(["Lendário"] * 3) == 2  # sem sinal de fim: rola até a vista parar de mudar
+assert scans(["Lendário", "Raro", "Raro"]) == 0
+assert scans(["Lendário"] * 3, empty={2}) == 0
+assert scans(["Lendário"] * 3, empty={1}) == 2  # buraco no meio: não está ordenado
+assert scans(["Raro", "Lendário", "Raro"]) == 2  # fora de ordem: não confia no atalho
+assert scans(["Lendário", "Raro"], rules={1: ({0}, set())}) == 2  # qualquer raridade: grau não encerra
+
 # varredura falha fechada: sem espaços à vista, nada de seguir para a síntese
 for name, value in (("inventory_cells", lambda img, anchor: []), ("inventory_shown", lambda img, anchor: False)):
     try:

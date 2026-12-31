@@ -81,6 +81,13 @@ for i in range(9):
     cube_at = (70 - b.CUBE_LEVEL[0], 18 - b.CUBE_LEVEL[1])
     assert b.read_level(heads[36 * i:36 * i + 36], cube_at) == i, i
 assert level_of(cv2.imread("dev/level_6580.png")) == 7
+# rótulo entre dois pixels (parada real: 0,93 de semelhança) e os nove deslocados meio pixel
+assert b.read_level(cv2.imread("dev/level_half.png"), (70 - b.CUBE_LEVEL[0], 18 - b.CUBE_LEVEL[1])) == 8
+for i in range(9):
+    for dx, dy in ((0.5, 0), (0, 0.5), (0.5, 0.5)):
+        moved = cv2.warpAffine(heads[36 * i:36 * i + 36], np.float32([[1, 0, dx], [0, 1, dy]]), (140, 36),
+                               borderMode=cv2.BORDER_REPLICATE)
+        assert b.read_level(moved, (70 - b.CUBE_LEVEL[0], 18 - b.CUBE_LEVEL[1])) == i, (i, dx, dy)
 assert [level_of(x) for x in (main, filled, two)] == [8, 8, 8]
 # filtro: a linha do nível escolhido
 g = b.Game(None, print)

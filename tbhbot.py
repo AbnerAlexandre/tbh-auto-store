@@ -1,5 +1,6 @@
 """Bot do TBH: abre baús, guarda materiais e sintetiza equipamento do nível escolhido até a raridade escolhida."""
 import ctypes
+import functools
 import json
 import os
 import shutil
@@ -92,6 +93,15 @@ def icon_at(img, cube, offset, name, slack):
             and cv2.minMaxLoc(cv2.matchTemplate(area, model, cv2.TM_CCOEFF_NORMED))[1] >= 0.9)
 
 
+@functools.lru_cache(maxsize=None)
+def shifted(name):
+    """O modelo deslocado em quartos de pixel: conforme a posição da janela o texto é desenhado entre dois pixels."""
+    model = load(name)
+    size = (model.shape[1], model.shape[0])
+    return [cv2.warpAffine(model, np.float32([[1, 0, x / 4], [0, 1, y / 4]]), size, borderMode=cv2.BORDER_REPLICATE)[1:-1, 1:-1]
+            for x in range(4) for y in range(4)]
+
+
 def equipment_mode(img, cube):
     """Preenchimento em Equipamento: o ícone da espada no botão."""
     return icon_at(img, cube, CUBE_AUTOFILL, "sword", 90)
@@ -109,7 +119,7 @@ def read_level(img, cube):
     if area.shape[:2] != (36, 140):
         return None
     # Os rótulos se parecem (40~65 e 50~65): vale o melhor dos nove, não o primeiro que passar.
-    score, level = max((cv2.minMaxLoc(cv2.matchTemplate(area, load(f"lv{i}"), cv2.TM_CCOEFF_NORMED))[1], i)
+    score, level = max((max(cv2.minMaxLoc(cv2.matchTemplate(area, m, cv2.TM_CCOEFF_NORMED))[1] for m in shifted(f"lv{i}")), i)
                        for i in range(len(LEVELS)))
     return level if score >= 0.95 else None
 
@@ -459,11 +469,23 @@ class Game:
         self.point_at(self.at(anchor, INV_AWAY))
         self.scroll(anchor, 30)
         previous, full, still, current = None, set(), 0, None
+        lowest = next((g for g in range(len(gear.ALL_GRADES)) if gear.wanted_grade(self.gear_rules, g)), 0)
+        ordered, stored_before = True, self.stored
         for _ in range(60):  # shortcut: teto de rolagens, muito além do maior inventário visto
             img = self.grab()
             cells = inventory_cells(img, anchor)
             if not cells or not inventory_shown(img, anchor):
                 raise Abort(tr("não consegui ler o inventário: deixe a janela HERO inteira à vista"))
+            # Ordenado por raridade, o que interessa vem primeiro: um espaço vazio (se nada saiu daqui nesta
+            # varredura, não há buraco nosso) ou um grau abaixo de todos os marcados encerra nesta vista.
+            occupied = [slot_filled(img, *p) and not is_plus(img, *p) for p in cells]
+            filled = [p for p, on in zip(cells, occupied) if on]
+            grades = [GRADES.index(c) for c in (slot_grade(img, *p) for p in filled) if c]
+            ordered = ordered and grades == sorted(grades, reverse=True)  # clique em ordenar perdido: lê tudo
+            if self.stored == stored_before and occupied != sorted(occupied, reverse=True):
+                ordered = False  # item depois de espaço vazio: não está ordenado
+            done = ordered and (any(g < lowest for g in grades)
+                                or (self.stored == stored_before and still == 0 and len(filled) < len(cells)))
             for point in cells:
                 if not slot_filled(img, *point) or is_plus(img, *point):
                     continue
@@ -508,6 +530,8 @@ class Game:
                     break
                 else:
                     self.pending.add(result[2])  # todos os baús que o aceitam estão cheios
+            if done:
+                break
             img = self.grab()
             cells = inventory_cells(img, anchor)
             view = img[anchor[1] + INV_TOP:anchor[1] + INV_BOTTOM, anchor[0] - 23:anchor[0] + INV_COLUMNS[-1] + 28]
