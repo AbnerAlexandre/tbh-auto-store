@@ -2,7 +2,7 @@
 
 Versões no formato [SemVer](https://semver.org/lang/pt-BR/). Cada uma tem uma tag e uma release com o executável.
 
-## 1.3.0 - ainda não publicado
+## 1.3.0 - 2026-12-31
 
 - Corrige "não consegui selecionar o nível": o nível certo não era reconhecido em certas posições da janela.
 - Depois de ordenar, a varredura para no primeiro espaço vazio ou grau abaixo dos marcados, sem rolar até o fim.
