@@ -203,6 +203,10 @@ assert len(cells) >= 14 and all(b.slot_filled(full, *p) for p in cells[:14]), ce
 # os dois primeiros têm os quadrados de decoração na borda: podem sair como desconhecidos (aí o balão é lido)
 assert [b.slot_grade(full, *p) for p in cells[9:14]] == ["Raro"] * 5
 assert all(b.slot_grade(full, *p) in (None, "Lendário") for p in cells[7:9])
+# borda ilegível: a cor ainda separa o que está abaixo do grau marcado (Raro e Incomum) do que não está
+assert [b.border_below(full, *p, 3) for p in cells[:19]] == [False] * 9 + [True] * 10
+assert not any(b.border_below(full, *p, 2) for p in cells[:18]) and b.border_below(full, *cells[18], 2)
+assert not any(b.border_below(solid(h, 190, 150), 30, 30, 5) for h in (140, 169))  # Arcano e Além
 # número do balão equipado logo abaixo do título (parada real) não vira título
 assert gear.classify([(310, 404, "2,10"), (529, 398, "Arco Eterno"), (508, 440, "Grau Lendário")], (727, 615)) == ("equip", 0, 3)
 assert gear.classify([(728, 376, "Explorador"), (744, 422, "Virote Dimensional"), (707, 465, "Grau Raro")], (547, 735)) == ("equip", 1, 2)
@@ -241,4 +245,6 @@ assert [gear.identify(ocr, boots, p) for p in ((596, 566), (596, 626), (602, 602
 assert told("cetro", (10, 290)) == ("equip", 0, 4)
 assert told("reliquia", (350, 420)) == ("other",)
 assert told("machado", (300, 400)) == ("equip", 0, 3)
+cosmic = cv2.resize(cv2.imread("dev/cosmic_tile.png")[2:-2, 2:-2], (54, 54), interpolation=cv2.INTER_NEAREST)
+assert not any(b.border_below(cosmic, 27, 27, g) for g in range(1, 6))  # escuro, mas não é grau baixo
 print("OK")

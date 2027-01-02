@@ -200,7 +200,9 @@ for materials, synthesis, want in ((False, True, ["baus", "cubo"]), (True, False
     assert done == want, (materials, synthesis, done)
 
 # guardar antes protege da síntese; baú cheio de item marcado cancela a fusão desse grau
-def gear_game(first, left):
+def gear_game(first, left, fused=(), synthesis=True):
+    """`fused`: um item por chamada da síntese que funde, com o que ela devolve (True = parou para guardar)."""
+    fused = list(fused)
     g = b.Game(threading.Event(), lambda m: None)
     done = []
     g.gear, g.materials, g.gear_first, g.stashes_checked = True, False, first, True
@@ -208,15 +210,38 @@ def gear_game(first, left):
     def store(dry):
         done.append("guarda"); g.pending |= left
     g.store_gear, g.prepare_cube = store, lambda: None
-    g.synthesize = lambda *a: done.append("cubo")
+    def fuse(*a):
+        done.append("cubo")
+        if fused:
+            g.fusions += 1
+            return fused.pop(0)
+    g.synthesize, g.synthesis = fuse, synthesis
     b.find_chests, g.grab = lambda img: [], lambda: None
     g.work(2, False)
     return done
-assert gear_game(True, set()) == ["guarda", "cubo", "guarda"]
-assert gear_game(True, {2}) == ["guarda", "guarda"]  # item marcado ficou: não funde
-assert gear_game(True, {-1}) == ["guarda", "guarda"]  # item ilegível: não funde
-assert gear_game(True, {7}) == ["guarda", "cubo", "guarda"]  # grau acima do que se funde não atrapalha
-assert gear_game(False, {2}) == ["cubo", "guarda"]
+assert gear_game(True, set()) == ["guarda", "cubo"]  # nada fundido: não varre de novo
+assert gear_game(True, set(), [None]) == ["guarda", "cubo", "guarda"]  # o que a síntese criou
+assert gear_game(True, set(), [True]) == ["guarda", "cubo", "guarda", "cubo"]  # já varreu depois da última fusão
+assert gear_game(True, set(), [True, None]) == ["guarda", "cubo", "guarda", "cubo", "guarda"]
+assert gear_game(True, {2}) == ["guarda"]  # item marcado ficou: não funde
+assert gear_game(True, {-1}) == ["guarda"]  # item ilegível: não funde
+assert gear_game(True, {7}) == ["guarda", "cubo"]  # grau acima do que se funde não atrapalha
+assert gear_game(True, set(), synthesis=False) == ["guarda"]
+assert gear_game(False, {2}) == ["cubo", "guarda"]  # guardar depois: é a única varredura
+assert gear_game(False, set(), synthesis=False) == ["guarda"]
+
+# item marcado criado pela síntese que não coube: para de fundir e não varre outra vez
+g, done = b.Game(threading.Event(), lambda m: None), []
+g.gear, g.materials, g.stashes_checked = True, False, True
+g.open_chests = g.ensure_hero = g.prepare_cube = g.grab = lambda: None
+def store(dry):
+    done.append("guarda"); g.pending |= {2} if g.fusions else set()
+def fuse(*a):
+    done.append("cubo"); g.fusions += 1
+    return True
+g.store_gear, g.synthesize = store, fuse
+g.work(2, False)
+assert done == ["guarda", "cubo", "guarda"], done
 
 # quantidade de baús diferente da informada desliga o bot
 g = b.Game(threading.Event(), lambda m: None)
@@ -285,24 +310,28 @@ g, sent = inventory_game([bow], 0, rules={1: (set(), {5})})
 assert sent == [] and g.hovered == [], g.hovered
 
 # ordenado: espaço vazio ou grau abaixo dos marcados encerra sem rolar até o fim
-def scans(grades, empty=(), rules=None):
-    rolled = []
+def scans(grades, empty=(), rules=None, high=(), read=None):
+    """Rolagens para baixo. `high`: borda ilegível com cor de grau alto; `read` recebe os espaços inspecionados."""
+    rolled, read = [], [] if read is None else read
     def colors(img, x, y):
         return grades[(x - 100) // 60]
     def filled(img, x, y):
         return (x - 100) // 60 not in empty
-    real = b.slot_filled
-    b.slot_filled = filled
+    real = b.slot_filled, b.border_below
+    b.slot_filled, b.border_below = filled, lambda img, x, y, grade: (x - 100) // 60 not in high
     g = b.Game(threading.Event(), lambda m: None)
     b.inventory_cells = lambda img, anchor: [(100 + 60 * i, 600) for i in range(len(grades))]
     b.find, b.inventory_shown, b.is_plus, b.slot_grade = lambda i, n: (100, 900), lambda i, a: True, lambda i, x, y: False, colors
     g.grab = lambda: np.zeros((1200, 1200, 3), np.uint8)
     g.window, g.park, g.sleep = lambda t, n: (0, 0), lambda p: None, lambda s: None
     g.click, g.point_at, g.scroll = lambda p, **k: None, lambda p: None, lambda a, n: rolled.append(n)
-    g.read_item = lambda a, p: ("other",)
+    def inspect(anchor, point):
+        read.append((point[0] - 100) // 60)
+        return ("unknown",)  # não entra em `ignored`: os quadros falsos são todos iguais
+    g.read_item = inspect
     g.gear_rules = rules or {1: ({0}, {3})}
     g.store_gear(False)
-    b.slot_filled = real
+    b.slot_filled, b.border_below = real
     return rolled.count(-2)
 assert scans(["Lendário"] * 3) == 2  # sem sinal de fim: rola até a vista parar de mudar
 assert scans(["Lendário", "Raro", "Raro"]) == 0
@@ -310,6 +339,16 @@ assert scans(["Lendário"] * 3, empty={2}) == 0
 assert scans(["Lendário"] * 3, empty={1}) == 2  # buraco no meio: não está ordenado
 assert scans(["Raro", "Lendário", "Raro"]) == 2  # fora de ordem: não confia no atalho
 assert scans(["Lendário", "Raro"], rules={1: ({0}, set())}) == 2  # qualquer raridade: grau não encerra
+# borda ilegível: antes do primeiro grau baixo é lida; depois dele, só se a ordem não estiver provada
+for grades, high, want, rolls in (([None, "Lendário", "Raro", None, "Comum", None], {0}, [0, 1], 0),
+                                  ([None, None], {0, 1}, [0, 1] * 3, 2),
+                                  ([None, None], {0}, [0], 0),  # a cor ilegível já prova que é grau baixo
+                                  (["Raro", None, "Lendário"], {1}, [1, 2] * 3, 2),
+                                  (["Lendário", "Raro", None, "Comum"], {2}, [0, 2] * 3, 2)):
+    read = []
+    assert scans(grades, high=high, read=read) == rolls and read == want, (grades, read)
+read = []
+assert scans([None, "Imortal", None, "Comum", None], rules={1: (set(), {7})}, high={0}, read=read) == 0 and read == [0], read  # só graus altos
 
 # varredura falha fechada: sem espaços à vista, nada de seguir para a síntese
 for name, value in (("inventory_cells", lambda img, anchor: []), ("inventory_shown", lambda img, anchor: False)):

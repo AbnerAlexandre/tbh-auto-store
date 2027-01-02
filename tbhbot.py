@@ -159,6 +159,20 @@ def slot_grade(img, x, y):
     return name if best >= 0.45 and second < 0.2 else None
 
 
+def border_below(img, x, y, grade):
+    """A borda só tem cores de graus abaixo de `grade`, mesmo que slot_grade não saiba dizer qual deles."""
+    hsv = cv2.cvtColor(patch(img, x, y, 27), cv2.COLOR_BGR2HSV)
+    color = np.zeros(hsv.shape[:2], bool)
+    for _, h0, h1, s0, s1, v0, v1 in BACKGROUNDS[:grade]:
+        color |= cv2.inRange(hsv, (h0, s0, v0), (h1, s1, v1)) > 0
+    color[5:-5, 5:-5] = False
+    dark = hsv[..., 2] < 55
+    dark[5:-5, 5:-5] = False
+    # 60% da borda com sombras (nas capturas: 67% ou mais abaixo do grau, 48% ou menos nos outros) e 20% só de
+    # cor: o Cósmico é quase todo escuro e passaria por grau baixo.
+    return int((color | dark).sum()) > 588 and int(color.sum()) > 196
+
+
 def inventory_cells(img, anchor):
     """Centros dos espaços inteiros à vista: o inventário rola aos poucos, as linhas não têm lugar fixo."""
     top, bottom = anchor[1] + INV_TOP, anchor[1] + INV_BOTTOM
@@ -559,15 +573,18 @@ class Game:
             # varredura, não há buraco nosso) ou um grau abaixo de todos os marcados encerra nesta vista.
             occupied = [slot_filled(img, *p) and not is_plus(img, *p) for p in cells]
             filled = [p for p, on in zip(cells, occupied) if on]
-            grades = [GRADES.index(c) for c in (slot_grade(img, *p) for p in filled) if c]
+            colors = [slot_grade(img, *p) for p in filled]
+            grades = [GRADES.index(c) for c in colors if c]
             ordered = ordered and grades == sorted(grades, reverse=True)  # clique em ordenar perdido: lê tudo
             if self.stored == stored_before and occupied != sorted(occupied, reverse=True):
                 ordered = False  # item depois de espaço vazio: não está ordenado
-            done = ordered and (any(g < lowest for g in grades)
+            low = [GRADES.index(c) < lowest if c else border_below(img, *p, lowest) for p, c in zip(filled, colors)]
+            if low != sorted(low):
+                ordered = False  # borda que pode ser de grau alto depois de um grau baixo: não está ordenado
+            done = ordered and (any(low)
                                 or (self.stored == stored_before and still == 0 and len(filled) < len(cells)))
-            for point in cells:
-                if not slot_filled(img, *point) or is_plus(img, *point):
-                    continue
+            # Ordenado, o primeiro grau abaixo dos marcados encerra: dali em diante só há graus menores.
+            for point in filled[:low.index(True)] if ordered and any(low) else filled:
                 look = patch(img, *point, 22).tobytes()
                 if look in self.ignored:
                     continue
@@ -848,6 +865,7 @@ class Game:
         for _ in range(10):  # shortcut: teto de 10 voltas; o que sobrar fica para o próximo ciclo
             before = self.fusions + self.stored
             self.pending = set()
+            scanned = None  # fusões feitas até a última varredura do inventário nesta volta
             self.open_chests()
             if self.materials or self.synthesis or self.gear:
                 self.ensure_hero()
@@ -855,16 +873,18 @@ class Game:
                 self.store_materials()
             if self.gear and self.gear_first:
                 self.store_gear(dry_run)
+                scanned = self.fusions
             if self.synthesis:
                 if self.gear and self.gear_first and any(grade <= top for grade in self.pending):
                     self.log(tr("Não vou fundir: há item marcado para guardar que ficou no inventário"))
                 else:
                     while self.synthesize(self.prepare_cube(), top, dry_run):
                         self.store_gear(dry_run)  # o item novo pode ser marcado: guarda antes de ele virar material
+                        scanned = self.fusions
                         if any(grade <= top for grade in self.pending):
                             self.log(tr("Parei de fundir: há item marcado para guardar que ficou no inventário"))
                             break
-            if self.gear and not (self.gear_first and not self.synthesis):
+            if self.gear and scanned != self.fusions:  # sem fusão desde a última varredura, não há item novo
                 self.store_gear(dry_run)  # o que a síntese criou, ou o que ela deixou para trás
             # Sem liberar espaço nesta volta, repetir não adianta nada.
             if dry_run or self.fusions + self.stored == before or not find_chests(self.grab()):
