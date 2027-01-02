@@ -32,19 +32,24 @@ The window and the log work in **Portuguese** or **English**: use the **PT / EN*
 
 <img src="docs/baus.png" alt="Stage chest and common chest balloons" width="260">
 
-Right-clicks the chest balloons, stage and common, including the **plague chests**. If more chests drop during synthesis, it goes back to open them.
+Right-clicks the chest balloons, stage and common, including the **plague chests**. The counter adds up the real number of chests, read from the dots on each balloon. If more chests drop during synthesis, it goes back to open them.
 
 ### Stores materials (optional)
 
 <img src="docs/stash.png" alt="Stash on the materials tab" width="340">
 
-Opens the stash on the materials tab (anvil icon) and clicks **Guardar Tudo** (Store All). That tab comes with a **paid DLC**: the option starts on, switch it off if you don't own it.
+Opens the stash on the materials tab (anvil icon) and clicks **Guardar Tudo** (Store All). That tab comes with a **paid DLC**: the option starts on, switch it off if you don't own it. With **Materials** in the synthesis, it fuses first and stores what is left.
 
 ### Synthesizes in the cube (optional)
 
 <img src="docs/sintese.png" alt="Cube holding 9 items for synthesis" width="340">
 
-Opens the cube on **Synthesis** at the level you pick (Lv1~10 to Lv80~90), uses **auto-fill**, crafts and takes the new item out, until there are no longer 9 items of the same grade. If the game switches level on its own, it returns the items and goes back to yours.
+Opens the cube on **Synthesis**, uses **auto-fill**, crafts and takes the new item out, until there are no longer 9 items of the same grade.
+
+- **What to synthesize:** equipment, accessories, materials, reliquary and relic, one or more. For materials, pick decoration, engraving, inscription and crafting.
+- **Level:** Lv1~10 to Lv80~90, for equipment and accessories only. If the game switches level on its own, it returns the items and goes back to yours.
+- **Where to take items from:** **bag only** (default) or **bag and stash**, which also destroys stored items. While **Store gear** is on, equipment and accessories come from the bag only.
+- **Contaminated:** contaminated relics and reliquaries are not used in synthesis; they stay in the inventory.
 
 ### Stores equipment (optional, off by default)
 
@@ -57,15 +62,15 @@ Sends the pieces you pick to a numbered stash tab:
 - **Rarities:** Common to Cosmic.
 - **When:** **before** synthesis (marked items are never fused) or **after** it (fuses first, stores what is left).
 
-Before reading, it clicks the **sort** button next to Inventory. Items whose border color no stash wants are skipped; for the others it hovers each one, reads the tooltip with Windows' own OCR and uses **Ctrl + right-click** to store. While this function is on, the cube is kept on **Excluir itens do baú** (exclude stash items), so auto-fill cannot take what was stored.
+Before reading, it clicks the **sort** button next to Inventory. Items whose border color no stash wants are skipped; for the others it hovers each one, reads the tooltip with Windows' own OCR and uses **Ctrl + right-click** to store. It stops at the first item below every marked rarity.
 
 ### Respects the rarity you choose
 
 <img src="docs/filtro.png" alt="The game's auto-fill filter" width="340">
 
-You pick the highest grade (Common, Uncommon, Rare, Legendary or Immortal) and the program sets the filter row of the chosen level, always with **exclude unique equipment** checked. Before crafting, it checks the color of all 9 items.
+You pick the highest grade (Common, Uncommon, Rare, Legendary or Immortal) and the program sets the filter of the chosen types, for equipment and accessories always with **exclude unique equipment** checked. Before crafting, it checks the color of all 9 items.
 
-The filter is set once with every grade up to the chosen one and is not changed again. Synthesis runs **one at a time** (Único); when auto-fill returns fewer than 9 items, there is nothing left.
+The filter is checked once per round, with every grade up to the chosen one, and saved only if something differs. Synthesis runs **one at a time** (Único); when auto-fill returns fewer than 9 items, there is nothing left.
 
 ### Also
 
@@ -113,7 +118,7 @@ python -m venv .venv
 - **"o mouse foi movido durante um clique"** (mouse moved during a click): the cycle stopped to avoid a wrong click; it retries next time.
 - **"você informou N baús, mas o jogo mostra M"** (stash count mismatch): fix **Baús numerados que você tem** and start again.
 - **"Não consegui ler um item"** (could not read an item): keep the item info window visible in the game (Z key). The item stays in the inventory.
-- **"Não vou fundir: há item marcado..."** (synthesis skipped): the stashes that accept the item are full or an item was not read. Free space or change the rules.
+- **"não vou fundir, há item marcado..."** (synthesis skipped): the stashes that accept the item are full or an item was not read. Free space or change the rules.
 - **"não consegui usar o OCR do Windows"** (Windows OCR unavailable): install Portuguese text recognition in the Windows language settings.
 - **Buttons or chests not recognized:** cut the images in `templates/` at your resolution.
 - **"item fora da raridade permitida no cubo"** (item above the allowed rarity): nothing was crafted; check `tbhbot_erro.png`.

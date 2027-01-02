@@ -2,6 +2,20 @@
 
 Versões no formato [SemVer](https://semver.org/lang/pt-BR/). Cada uma tem uma tag e uma release com o executável.
 
+## 1.4.0 - 2027-01-02
+
+### Novo
+- Síntese de acessórios, materiais, relicários e relíquias, além de equipamento. Dá para marcar mais de um tipo.
+- Em materiais, escolha entre decoração, gravação, inscrição e criação.
+- Escolha de onde a síntese tira os itens: só da mochila (padrão) ou mochila e baú. O bot sempre ajusta o botão do cubo e não usa mais o que ficou marcado no jogo.
+
+### Corrigido
+- O filtro do preenchimento abre uma vez por volta, para todos os tipos. Antes abria de novo só para conferir.
+- "Baús abertos" conta os baús pelas bolinhas dos balões, e não os cliques.
+- O ciclo não para mais com "não consegui selecionar o nível" quando o cubo estava em um tipo sem nível.
+- Guardar equipamentos termina no primeiro item abaixo de todas as raridades marcadas, não relê itens depois de rolar e não repete a varredura se nada foi fundido.
+- A janela cabe em telas menores com escala do Windows acima de 100%.
+
 ## 1.3.0 - 2026-12-31
 
 - Corrige "não consegui selecionar o nível": o nível certo não era reconhecido em certas posições da janela.

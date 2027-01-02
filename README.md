@@ -30,19 +30,24 @@ A janela e o registro funcionam em **português** ou **inglês**: use os botões
 
 <img src="docs/baus.png" alt="Balões de baú de estágio e baú comum" width="260">
 
-Clica com o botão direito nos balões de baú, de estágio e comum, inclusive os **baús da peste**. Se caírem mais baús durante a síntese, ele volta para abrir.
+Clica com o botão direito nos balões de baú, de estágio e comum, inclusive os **baús da peste**. O contador soma os baús de verdade, lidos nas bolinhas de cada balão. Se caírem mais baús durante a síntese, ele volta para abrir.
 
 ### Guarda os materiais (opcional)
 
 <img src="docs/stash.png" alt="Stash na aba de materiais" width="340">
 
-Abre a stash na aba de materiais (ícone de bigorna) e clica em **Guardar Tudo**. Essa aba vem em uma **DLC paga**: a opção começa ligada, desligue se você não tiver.
+Abre a stash na aba de materiais (ícone de bigorna) e clica em **Guardar Tudo**. Essa aba vem em uma **DLC paga**: a opção começa ligada, desligue se você não tiver. Com **Materiais** na síntese, ele funde primeiro e guarda o que sobrar.
 
 ### Sintetiza no cubo (opcional)
 
 <img src="docs/sintese.png" alt="Cubo com 9 itens para síntese" width="340">
 
-Abre o cubo em **Síntese** no nível que você escolher (de Lv1~10 a Lv80~90), usa o **Preenchimento automático**, produz e retira o item criado, até não haver mais 9 itens do mesmo grau. Se o jogo trocar de nível sozinho, ele devolve os itens e volta ao seu.
+Abre o cubo em **Síntese**, usa o **Preenchimento automático**, produz e retira o item criado, até não haver mais 9 itens do mesmo grau.
+
+- **O que fundir:** equipamento, acessórios, materiais, relicário e relíquia, um ou mais. Em materiais, escolha entre decoração, gravação, inscrição e criação.
+- **Nível:** de Lv1~10 a Lv80~90, só para equipamento e acessórios. Se o jogo trocar de nível sozinho, ele devolve os itens e volta ao seu.
+- **De onde tirar os itens:** **só da mochila** (padrão) ou **mochila e baú**, que também destrói o que está guardado. Com **Guardar equipamentos** ligado, equipamento e acessórios saem só da mochila.
+- **Contaminados:** relíquias e relicários contaminados não entram na síntese; ficam no inventário.
 
 ### Guarda equipamentos (opcional, começa desligado)
 
@@ -55,15 +60,15 @@ Envia para um baú numerado as peças que você marcar:
 - **Raridades:** de Comum a Cósmico.
 - **Quando:** **antes** da síntese (o marcado nunca é fundido) ou **depois** (funde primeiro e guarda o que sobrar).
 
-Antes de ler, ele clica no botão de **ordenar** ao lado de Inventário. Itens cuja cor de borda nenhum baú quer são pulados; nos demais ele passa o cursor, lê o balão com o OCR do próprio Windows e usa **Ctrl + clique direito** para guardar. Com essa função ligada, o cubo fica em **Excluir itens do baú**, para o preenchimento não pegar o que foi guardado.
+Antes de ler, ele clica no botão de **ordenar** ao lado de Inventário. Itens cuja cor de borda nenhum baú quer são pulados; nos demais ele passa o cursor, lê o balão com o OCR do próprio Windows e usa **Ctrl + clique direito** para guardar. A leitura termina no primeiro item abaixo de todas as raridades marcadas.
 
 ### Respeita a raridade que você escolher
 
 <img src="docs/filtro.png" alt="Filtro de preenchimento automático do jogo" width="340">
 
-Você escolhe o grau máximo (Comum, Incomum, Raro, Lendário ou Imortal) e o programa ajusta sozinho o filtro da linha do nível escolhido, sempre com **Excluir equipamento único** marcado. Antes de produzir, ele confere a cor dos 9 itens.
+Você escolhe o grau máximo (Comum, Incomum, Raro, Lendário ou Imortal) e o programa ajusta sozinho o filtro dos tipos escolhidos, em equipamento e acessórios sempre com **Excluir equipamento único** marcado. Antes de produzir, ele confere a cor dos 9 itens.
 
-O filtro é marcado uma vez com todos os graus até o escolhido e não é mais alterado. A síntese é **uma a uma** (Único); quando o preenchimento vem com menos de 9 itens, acabaram os itens.
+O filtro é conferido uma vez por volta, com todos os graus até o escolhido, e só é salvo se algo estiver diferente. A síntese é **uma a uma** (Único); quando o preenchimento vem com menos de 9 itens, acabaram os itens.
 
 ### E mais
 
@@ -111,7 +116,7 @@ python -m venv .venv
 - **"o mouse foi movido durante um clique":** o ciclo parou para não clicar no lugar errado; ele tenta de novo no próximo.
 - **"você informou N baús, mas o jogo mostra M":** ajuste **Baús numerados que você tem** e ligue de novo.
 - **"Não consegui ler um item":** deixe a janela de informações do item visível no jogo (tecla Z). Ele fica no inventário.
-- **"Não vou fundir: há item marcado...":** os baús que aceitam o item estão cheios ou um item não foi lido. Libere espaço ou ajuste as regras.
+- **"não vou fundir, há item marcado...":** os baús que aceitam o item estão cheios ou um item não foi lido. Libere espaço ou ajuste as regras.
 - **"não consegui usar o OCR do Windows":** instale o reconhecimento de texto em português nas configurações de idioma do Windows.
 - **Não reconhece botões ou baús:** recorte os modelos de `templates/` na sua resolução.
 - **"item fora da raridade permitida no cubo":** nada foi produzido; confira `tbhbot_erro.png`.

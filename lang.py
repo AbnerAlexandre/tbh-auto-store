@@ -65,7 +65,7 @@ EN = {
     "Só da mochila": "Bag only",
     "Mochila e baú": "Bag and stash",
     "Nada do baú é usado.": "Nothing from the stash is used.",
-    "Destrói também itens guardados no baú.": "Stash items will be destroyed too; leftovers may go to the bag.",
+    "Destrói também itens guardados no baú.": "Items kept in the stash will be destroyed too.",
     "Equipamento e acessórios só da mochila: Guardar equipamentos ligado.": "Equipment and accessories from the bag only: Store gear is on.",
     "Relíquias e relicários contaminados não entram na síntese.": "Contaminated relics and reliquaries are not used in synthesis.",
     " e ": " and ",
