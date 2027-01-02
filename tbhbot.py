@@ -1,4 +1,4 @@
-"""Bot do TBH: abre baús, guarda materiais e sintetiza equipamento do nível escolhido até a raridade escolhida."""
+"""Bot do TBH: abre baús, guarda materiais e sintetiza os tipos de item escolhidos até a raridade escolhida."""
 import ctypes
 import functools
 import json
@@ -25,7 +25,7 @@ ctypes.windll.shcore.SetProcessDpiAwareness(2)
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 GAME_TITLE = "TaskBarHero"
-VERSION = "1.3.0"  # igual à tag e à release no GitHub; o que mudou está no CHANGELOG.md
+VERSION = "1.4.0"  # igual à tag e à release no GitHub; o que mudou está no CHANGELOG.md
 HOME = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__))
 LOG = os.path.join(HOME, "tbhbot.log")
 ERROR_SHOT = os.path.join(HOME, "tbhbot_erro.png")  # tela do jogo na última parada
@@ -37,7 +37,7 @@ STASH_ANVIL, STASH_STORE_ALL = (-189, 66), (61, 578)
 CUBE_FUNC, CUBE_FUNC_SINTESE = (-83, 64), (-61, 106)
 CUBE_LEVEL = (129, 64)
 LEVELS = ["1~10", "10~20", "15~30", "20~40", "30~50", "40~65", "50~65", "65~80", "80~90"]
-CUBE_AUTOFILL, CUBE_AUTOFILL_ARROW, CUBE_AUTOFILL_EQUIP = (-99, 399), (7, 399), (-75, 446)
+CUBE_AUTOFILL, CUBE_AUTOFILL_ARROW = (-99, 399), (7, 399)
 CUBE_CRAFT, CUBE_RETURN, CUBE_GEAR = (109, 399), (-109, 322), (11, 455)
 CUBE_UNIQUE_KNOB_OFF = (56, 456)
 CUBE_MODE, CUBE_FUNC_ICON = (110, 456), (-155, 64)  # chave Único/Contínuo e ícone da Síntese
@@ -49,13 +49,16 @@ INV_TOP, INV_BOTTOM, INV_MIDDLE, INV_AWAY = -281, -99, (184, -192), (184, -560)
 INV_SORT = (90, -70)  # botão de ordenar os itens, na aba Inventário
 SLOTS = [(dx, dy) for dy in (192, 252, 312) for dx in (-59, 1, 61)]
 MIDDLE = SLOTS[4]
-SET_TAB_EQUIP, SET_SAVE, SET_CLOSE, SET_EXCLUDE_UNIQUE = (-170, 63), (136, 577), (189, 0), (45, 517)
-SET_8090 = [(-98 + 33 * i, 418) for i in range(9)]  # linha do 80~90: Comum, Incomum, Raro e os 6 graus acima
+SET_TAB_Y, SET_SAVE, SET_CLOSE, SET_EXCLUDE_UNIQUE = 66, (136, 577), (189, 0), (45, 517)
 
 GRADES = ["Comum", "Incomum", "Raro", "Lendário", "Imortal"]
 
-
-NO_ITEMS = "Sem itens para mais sínteses; aguardo o próximo ciclo"
+# Tipos da síntese, na ordem de trabalho: (nome, ícone no botão de preencher, y na lista do cubo, x da aba no filtro).
+SYNTH_TYPES = [("Equipamento", "sword", 446, -165), ("Acessórios", "type_aces", 527, -55), ("Materiais", "type_mat", 488, 57),
+               ("Relicário", "type_relicario", 566, 167), ("Relíquia", "type_reliquia", 603, 167)]
+GEAR_TYPES, MATERIALS = (0, 1), 2  # só equipamento e acessório têm nível e podem ser guardados nos baús
+SET_ROWS = {2: (0, 1, 2, 3), 3: (1,), 4: (0,)}  # linhas do filtro dos tipos sem nível
+KINDS = ["Decoração", "Gravação", "Inscrição", "Criação"]  # linhas da aba Materiais do filtro
 
 
 class Stop(Exception):
@@ -102,9 +105,14 @@ def shifted(name):
             for x in range(4) for y in range(4)]
 
 
-def equipment_mode(img, cube):
-    """Preenchimento em Equipamento: o ícone da espada no botão."""
-    return icon_at(img, cube, CUBE_AUTOFILL, "sword", 90)
+def type_shown(img, cube, kind):
+    """O botão de preencher mostra o ícone do tipo (índice em SYNTH_TYPES)."""
+    return icon_at(img, cube, CUBE_AUTOFILL, SYNTH_TYPES[kind][1], 90)
+
+
+def types_open(img, cube):
+    """A lista de tipos está aberta, por cima do botão do baú: o ícone de Materiais aparece na linha dele."""
+    return icon_at(img, cube, (-124, 487), "type_mat", 60)
 
 
 def single_mode(img, cube):
@@ -173,6 +181,11 @@ def border_below(img, x, y, grade):
     return int((color | dark).sum()) > 588 and int(color.sum()) > 196
 
 
+def item_look(img, x, y):
+    """Aparência do item, sem a beirada de baixo: na última linha a moldura a cobre, e depois de rolar pareceria outro."""
+    return img[y - 22:y + 16, x - 22:x + 22].tobytes()
+
+
 def inventory_cells(img, anchor):
     """Centros dos espaços inteiros à vista: o inventário rola aos poucos, as linhas não têm lugar fixo."""
     top, bottom = anchor[1] + INV_TOP, anchor[1] + INV_BOTTOM
@@ -203,12 +216,32 @@ def synthesis_shown(img, cube):
     return icon_at(img, cube, CUBE_FUNC_ICON, "synth_icon", 60)
 
 
-def stash_excluded(img, cube):
-    """O botão do cubo está em "Excluir itens do baú" (só a mochila)."""
-    x, y = cube[0] + CUBE_BAG[0], cube[1] + CUBE_BAG[1]
-    area = img[y - 24:y + 25, x - 34:x + 35]
-    return area.shape[:2] == (49, 69) and cv2.minMaxLoc(
-        cv2.matchTemplate(area, load("only_bag"), cv2.TM_CCOEFF_NORMED))[1] >= 0.9
+def stash_included(img, cube):
+    """True com o botão do cubo em "Incluir itens do baú", False em "Excluir", None se o ícone não é nenhum dos dois."""
+    only_bag, both = icon_at(img, cube, CUBE_BAG, "only_bag", 34), icon_at(img, cube, CUBE_BAG, "stash_and_bag", 45)
+    return None if only_bag == both else both
+
+
+def uses_stash(kind, stash_items, storing):
+    """Com Guardar equipamentos ligado, o que o bot guardou no baú nunca pode voltar para a síntese."""
+    return stash_items and not (storing and kind in GEAR_TYPES)
+
+
+def filter_tab(img, panel):
+    """x da aba aberta no filtro: só ela sobe e cobre a faixa cinza acima das outras. None se não for exatamente uma."""
+    tabs = []
+    for x in sorted({kind[3] for kind in SYNTH_TYPES}):
+        b, _, r = img[panel[1] + 42:panel[1] + 48, panel[0] + x - 40:panel[0] + x + 40].reshape(-1, 3).mean(0)
+        if r > b + 70:
+            tabs.append(x)
+    return tabs[0] if len(tabs) == 1 else None
+
+
+def unsaved(img, panel):
+    """Botão Salvar do filtro: True aceso (há mudança por salvar), False cinza, None se não for nenhum dos dois."""
+    x, y = panel[0] + SET_SAVE[0], panel[1] + SET_SAVE[1]
+    b, g, r = img[y - 17:y + 17, x - 56:x + 54].reshape(-1, 3).mean(0)
+    return True if r > b + 35 else False if max(b, g, r) - min(b, g, r) < 10 and g > 40 else None
 
 
 def inventory_shown(img, anchor):
@@ -271,11 +304,14 @@ class Game:
         self.log = log
         self.hwnd = 0
         self.origin = (0, 0)
-        self.filter = None  # graus já marcados no jogo nesta sessão
+        self.filter_checked = False  # o filtro do jogo já foi conferido nesta volta
         self.may_show = True  # pode trazer o jogo para a frente e reabrir a janela HERO
         self.level = 8  # índice em LEVELS
         self.materials = True  # aba de materiais da stash é DLC paga
         self.synthesis = True
+        self.types = [0]  # índices em SYNTH_TYPES, em ordem
+        self.kinds = {0, 1, 3}  # índices em KINDS
+        self.stash_items = False  # a síntese também pega os itens do baú
         self.gear = False  # guardar equipamentos num baú
         self.gear_count = 7  # baús numerados que o jogador tem
         self.gear_rules = {}  # número do baú: (índices em gear.TYPES, índices em gear.ALL_GRADES)
@@ -284,6 +320,7 @@ class Game:
         self.stashes_checked = False
         self.ignored = set()  # aparência dos espaços que já se sabe não serem para guardar
         self.pending = set()  # graus de itens marcados (ou ilegíveis) que ficaram no inventário; -1 = sem grau
+        self.unscanned = True  # pode haver equipamento no inventário que a varredura desta volta não viu
         self.stored = 0
         self.chests = 0
         self.fusions = 0
@@ -563,7 +600,7 @@ class Game:
         self.scroll(anchor, 30)
         previous, full, still, current = None, set(), 0, None
         lowest = next((g for g in range(len(gear.ALL_GRADES)) if gear.wanted_grade(self.gear_rules, g)), 0)
-        ordered, stored_before = True, self.stored
+        ordered, compact, stored_before = True, True, self.stored
         for _ in range(60):  # shortcut: teto de rolagens, muito além do maior inventário visto
             img = self.grab()
             cells = inventory_cells(img, anchor)
@@ -577,15 +614,16 @@ class Game:
             grades = [GRADES.index(c) for c in colors if c]
             ordered = ordered and grades == sorted(grades, reverse=True)  # clique em ordenar perdido: lê tudo
             if self.stored == stored_before and occupied != sorted(occupied, reverse=True):
-                ordered = False  # item depois de espaço vazio: não está ordenado
+                ordered = compact = False  # item depois de espaço vazio: não está ordenado
             low = [GRADES.index(c) < lowest if c else border_below(img, *p, lowest) for p, c in zip(filled, colors)]
             if low != sorted(low):
                 ordered = False  # borda que pode ser de grau alto depois de um grau baixo: não está ordenado
-            done = ordered and (any(low)
-                                or (self.stored == stored_before and still == 0 and len(filled) < len(cells)))
+            # O que cai durante a varredura vai para o fim, fora de ordem: aí só uma linha inteira vazia encerra.
+            ended = len(filled) < len(cells) if ordered else compact and not any(occupied[-len(INV_COLUMNS):])
+            done = (ordered and any(low)) or (self.stored == stored_before and still == 0 and ended)
             # Ordenado, o primeiro grau abaixo dos marcados encerra: dali em diante só há graus menores.
             for point in filled[:low.index(True)] if ordered and any(low) else filled:
-                look = patch(img, *point, 22).tobytes()
+                look = item_look(img, *point)
                 if look in self.ignored:
                     continue
                 color = slot_grade(img, *point)
@@ -640,21 +678,24 @@ class Game:
         else:
             raise Abort(tr("não cheguei ao fim do inventário"))
         self.scroll(anchor, 30)
+        self.unscanned = False
 
-    def exclude_stash_items(self, cube):
-        """O preenchimento não pode pegar o que foi guardado no baú."""
-        self.park(cube)
-        x, y = self.at(cube, CUBE_BAG)
-        excluded = lambda: stash_excluded(self.grab(), cube)
-        if excluded():
-            return
-        self.click((x, y))
-        self.park(cube)
-        if not excluded():
-            raise Abort(tr('não consegui marcar "Excluir itens do baú" no cubo'))
+    def set_stash(self, cube, kind):
+        """Deixa o botão do cubo como o jogador escolheu na janela do bot, não como ficou no jogo."""
+        include = uses_stash(kind, self.stash_items, self.gear)
+        state = lambda: stash_included(self.grab(), cube)
+        self.park(cube)  # a dica do botão pode cobrir o ícone
+        self.until(lambda: state() is not None)
+        if state() is (not include):  # sem reconhecer o botão não clica: pode haver algo por cima dele
+            self.click(self.at(cube, CUBE_BAG))
+            self.park(cube)
+        if not self.until(lambda: state() is include):
+            raise Abort(tr('não consegui marcar "Incluir itens do baú" no cubo') if include
+                        else tr('não consegui marcar "Excluir itens do baú" no cubo'))
 
     # 3 e 4) cubo
-    def prepare_cube(self):
+    def prepare_cube(self, kind):
+        """Cubo vazio, em Único e pronto para preencher com o tipo."""
         panel = find(self.grab(), "set_title")
         if panel:  # sobrou aberta de um ciclo interrompido: fecha sem salvar
             self.click(self.at(panel, SET_CLOSE), wait=1.0)
@@ -677,54 +718,66 @@ class Game:
             self.click(self.at(cube, CUBE_RETURN))  # devolve ao inventário, não destrói
             if self.filled(cube)[1]:
                 raise Abort(tr("o cubo já tem itens; esvazie antes de ligar o bot"))
-        self.select_level(cube)
-        if self.gear:
-            self.exclude_stash_items(cube)
-        if not equipment_mode(self.grab(), cube):
+        if types_open(self.grab(), cube):  # o jogador deixou a lista de tipos aberta
             self.click(self.at(cube, CUBE_AUTOFILL_ARROW))
-            self.click(self.at(cube, CUBE_AUTOFILL_EQUIP))
             self.park(cube)
-            if not equipment_mode(self.grab(), cube):
-                raise Abort(tr("preenchimento automático não está em Equipamento"))
+        # O tipo vem antes do nível: nos tipos sem nível o jogo desliga a lista de níveis.
+        if not type_shown(self.grab(), cube, kind):
+            self.click(self.at(cube, CUBE_AUTOFILL_ARROW))
+            self.click(self.at(cube, (-75, SYNTH_TYPES[kind][2])))
+            self.park(cube)
+            if not type_shown(self.grab(), cube, kind):
+                raise Abort(tr("preenchimento automático não está em {type}", type=tr(SYNTH_TYPES[kind][0])))
+        if kind in GEAR_TYPES:
+            self.select_level(cube)
+        self.set_stash(cube, kind)
         return cube
 
     def select_level(self, cube):
         if read_level(self.grab(), cube) == self.level:
             return
         # Se a lista não abrir, o clique no item cai no botão de produzir: só mexer com o cubo vazio.
-        if self.filled(cube)[1]:
+        img, full = self.filled(cube)
+        if full:
             raise Abort(tr("o cubo tem itens: o nível não foi trocado"))
+        if not single_mode(img, cube):  # no Contínuo esse botão fundiria até com o cubo vazio
+            raise Abort(tr("não consegui mudar o cubo de Contínuo para Único"))
         self.click(self.at(cube, CUBE_LEVEL))
         self.click(self.at(cube, (126, round(105 + 39.75 * self.level))))  # item do menu
         self.park(cube)
         if read_level(self.grab(), cube) != self.level:
             raise Abort(tr("não consegui selecionar o nível {level} no cubo", level=LEVELS[self.level]))
 
-    def level_boxes(self):
-        """Caixas do filtro na linha do nível escolhido."""
-        return [(x, y - 33 * (8 - self.level)) for x, y in SET_8090]
+    def wanted(self, kind, top):
+        """Graus (Comum até os 4 acima de Imortal) que o tipo pode fundir."""
+        return [i <= top and not (i == 4 and self.level == 0 and kind in GEAR_TYPES) for i in range(9)]  # Lv1~10 não tem Imortal
+
+    def boxes(self, kind, top):
+        """Caixas do filtro nas linhas do tipo e como cada uma tem de ficar: {deslocamento: marcada}."""
+        goal = {(-98 + 33 * i, 154 + 33 * row): on and (kind != MATERIALS or row in self.kinds)
+                for row in SET_ROWS.get(kind, (self.level,)) for i, on in enumerate(self.wanted(kind, top))}
+        return {**goal, SET_EXCLUDE_UNIQUE: True} if kind in GEAR_TYPES else goal
 
     def open_settings(self, cube):
         self.click(self.at(cube, CUBE_GEAR), wait=1.0)
         panel = self.until(lambda: find(self.grab(), "set_title"))
         if not panel:
             raise Abort(tr("janela de preenchimento automático não abriu"))
-        self.click(self.at(panel, SET_TAB_EQUIP))
-        self.park(panel)
         return panel
 
-    def read_settings(self, panel):
-        """Só aceita a leitura quando duas seguidas concordam."""
+    def read_settings(self, panel, tab, offsets):
+        """(caixas marcadas, estado do Salvar). Exige duas leituras seguidas iguais, na aba certa; sem isso, None."""
         previous = None
         for _ in range(10):
             img = self.grab()
-            current = ([is_checked(img, *self.at(panel, o)) for o in self.level_boxes()],
-                       is_checked(img, *self.at(panel, SET_EXCLUDE_UNIQUE)))
-            if find(img, "set_title") and current == previous:
-                return current
-            previous = current
+            current = {o: is_checked(img, *self.at(panel, o)) for o in offsets}, unsaved(img, panel)
+            if find(img, "set_title") == panel and filter_tab(img, panel) == tab:
+                if current == previous:
+                    return current
+                previous = current
+            else:
+                previous = None
             self.sleep(0.3)
-        raise Abort(tr("a janela do filtro não parou de mudar"))
 
     def close_settings(self, panel):
         if find(self.grab(), "set_title"):
@@ -732,33 +785,19 @@ class Game:
         if not self.until(lambda: find(self.grab(), "cube_title")):
             raise Abort(tr("o cubo não voltou depois de fechar o filtro"))
 
-    def set_grades(self, cube, wanted):
-        """Marca na linha do nível escolhido exatamente os graus pedidos, salva e confere reabrindo."""
-        panel = self.open_settings(cube)
-        before, exclude = self.read_settings(panel)
-        for offset, now, goal in zip(self.level_boxes(), before, wanted):
-            if now != goal:
-                self.click(self.at(panel, offset), wait=0.4)
-        if not exclude:
-            self.click(self.at(panel, SET_EXCLUDE_UNIQUE), wait=0.4)
+    def read_tab(self, panel, kind, goal):
+        self.click(self.at(panel, (SYNTH_TYPES[kind][3], SET_TAB_Y)))
         self.park(panel)
-        if not self.until(lambda: self.read_settings(panel) == (list(wanted), True)):
-            raise Abort(tr("não consegui ajustar os graus do preenchimento"))
-        self.click(self.at(panel, SET_SAVE), wait=1.0)
-        self.close_settings(panel)
-        panel = self.open_settings(cube)
-        if not self.until(lambda: self.read_settings(panel) == (list(wanted), True)):
-            raise Abort(tr("o filtro não foi salvo: nada será fundido"))
-        self.close_settings(panel)
+        return self.read_settings(panel, SYNTH_TYPES[kind][3], goal)
 
-    def check_cube(self, cube, img):
+    def check_cube(self, cube, img, kind):
         """Repete as travas na mesma imagem usada para decidir a fusão."""
         if (find(img, "cube_title") != cube
                 or not synthesis_shown(img, cube)
-                or read_level(img, cube) != self.level
-                or not equipment_mode(img, cube)
+                or (kind in GEAR_TYPES and read_level(img, cube) != self.level)
+                or not type_shown(img, cube, kind)
                 or not single_mode(img, cube)
-                or (self.gear and not stash_excluded(img, cube))):
+                or stash_included(img, cube) != uses_stash(kind, self.stash_items, self.gear)):
             raise Abort(tr("o cubo mudou durante o ciclo: nada foi fundido"))
 
     def left_level(self, cube, img):
@@ -771,53 +810,72 @@ class Game:
         points = [self.at(cube, s) for s in SLOTS]
         return img, [p for p in points if slot_filled(img, *p)]
 
-    def set_filter(self, cube, wanted):
-        """Só mexe no filtro do jogo quando ele precisa mudar."""
-        if wanted == self.filter:
-            # Só olha, sem clicar em caixas: "Excluir equipamento único" não dá para conferir pela cor no cubo.
-            panel = self.open_settings(cube)
-            same = self.read_settings(panel) == (wanted, True)
-            self.close_settings(panel)
-            if same:
-                return
-        self.log(tr("Ajustando o filtro: {grades}", grades=", ".join(tr(g) for g, on in zip(GRADES, wanted) if on)))
-        self.filter = None
-        self.set_grades(cube, wanted)
-        self.filter = list(wanted)
+    def set_filter(self, cube, top):
+        """Uma vez por volta, acerta as caixas de todos os tipos escolhidos numa abertura só do filtro do jogo.
 
-    def synthesize(self, cube, top, dry_run):
-        """Funde em sequência tudo o que o filtro (Comum até o grau `top`) entregar.
+        As mudanças de uma aba continuam pendentes ao ir para outra, e um Salvar grava todas e fecha a janela.
+        """
+        if self.filter_checked:
+            return
+        panel, changed, problem = self.open_settings(cube), False, None
+        for kind in self.types:
+            goal = self.boxes(kind, top)
+            seen = self.read_tab(panel, kind, goal)
+            wrong = [o for o in goal if seen and seen[0][o] != goal[o]]
+            if wrong:
+                self.log(tr("Ajustando o filtro: {type}", type=tr(SYNTH_TYPES[kind][0])))
+                for offset in wrong:
+                    self.click(self.at(panel, offset), wait=0.4)
+                self.park(panel)
+                changed = True
+                seen = self.until(lambda: self.read_settings(panel, SYNTH_TYPES[kind][3], goal) == (goal, True)) and (goal, True)
+            if seen != (goal, changed):  # o Salvar fica aceso só enquanto há mudança por gravar
+                problem = tr("não consegui ajustar os graus do preenchimento")
+                break
+        if changed and not problem:
+            self.click(self.at(panel, SET_SAVE), wait=1.0)
+            # A janela só fecha sozinha quando o jogo gravou: reabrir para conferir é desnecessário.
+            if not self.until(lambda: not find(self.grab(), "set_title")):
+                problem = tr("o filtro não foi salvo: nada será fundido")
+        self.close_settings(panel)
+        if problem:
+            raise Abort(problem)
+        self.filter_checked = True
+
+    def synthesize(self, cube, kind, top, dry_run):
+        """Funde em sequência tudo o que o filtro (Comum até o grau `top`) entregar do tipo.
 
         Devolve True ao criar uma peça de grau marcado para guardar: varra o inventário antes de continuar.
         """
-        wanted = [i <= top and not (i == 4 and self.level == 0) for i in range(9)]  # Lv1~10 não tem Imortal
-        self.set_filter(cube, wanted)
-        allowed = {g for g, on in zip(GRADES, wanted) if on}
+        self.set_filter(cube, top)
+        allowed = {g for g, on in zip(GRADES, self.wanted(kind, top)) if on}
+        name = tr(SYNTH_TYPES[kind][0])
+        no_items = tr("{type}: sem itens para mais sínteses", type=name)
         for _ in range(500):
             self.click(self.at(cube, CUBE_AUTOFILL), wait=1.0)
             img, full = self.filled(cube)
-            if self.left_level(cube, img):
+            if kind in GEAR_TYPES and self.left_level(cube, img):
                 if full:
                     self.click(self.at(cube, CUBE_RETURN))
                 self.select_level(cube)  # deixa o cubo no nível do usuário para o preenchimento manual
-                self.log(tr(NO_ITEMS))
+                self.log(no_items)
                 return
             if not full:
-                self.log(tr(NO_ITEMS))
+                self.log(no_items)
                 return
             grades = {slot_grade(img, *p) for p in full}
             known = len(grades) == 1 and grades <= allowed
             if len(full) < 9:  # preenchimento incompleto: acabaram os itens; o filtro fica como está
                 self.click(self.at(cube, CUBE_RETURN))
-                self.log(tr(NO_ITEMS))
+                self.log(no_items)
                 return
             if not known:
                 self.click(self.at(cube, CUBE_RETURN))
                 raise Abort(tr("item fora da raridade permitida no cubo: nada foi fundido"))
             grade = grades.pop()
-            self.check_cube(cube, img)
+            self.check_cube(cube, img, kind)
             if dry_run:
-                self.log(tr("Simulação: fundiria 9 itens {grade}", grade=tr(grade)))
+                self.log(tr("Simulação: fundiria 9 itens {grade} ({type})", grade=tr(grade), type=name))
                 self.click(self.at(cube, CUBE_RETURN))
                 return
             self.click(self.at(cube, CUBE_CRAFT), wait=3.0)
@@ -827,10 +885,24 @@ class Game:
             if not self.until(lambda: not self.filled(cube)[1]):
                 raise Abort(tr("não consegui retirar o item (inventário cheio?)"))
             self.fusions += 1
-            self.log(tr("Fundido: 9 {grade}", grade=tr(grade)))
+            self.log(tr("Fundido: 9 {grade} ({type})", grade=tr(grade), type=name))
+            self.unscanned |= kind in GEAR_TYPES
             made = GRADES.index(grade) + 1
-            if self.gear and self.gear_first and made <= top and gear.wanted_grade(self.gear_rules, made):
+            if (kind in GEAR_TYPES and self.gear and self.gear_first and made <= top
+                    and gear.wanted_grade(self.gear_rules, made)):
                 return True
+
+    def fuse(self, top, dry_run):
+        """Síntese de cada tipo escolhido. Item marcado que ficou no inventário só impede os tipos que podem gastá-lo."""
+        for kind in self.types:
+            while True:
+                if kind in GEAR_TYPES and self.gear_first and any(grade <= top for grade in self.pending):
+                    self.log(tr("{type}: não vou fundir, há item marcado para guardar que ficou no inventário",
+                                type=tr(SYNTH_TYPES[kind][0])))
+                    break
+                if not self.synthesize(self.prepare_cube(kind), kind, top, dry_run):
+                    break
+                self.store_gear(dry_run)  # o item novo pode ser marcado: guarda antes de ele virar material
 
     def ensure_hero(self):
         """Reabre a janela HERO com Tab, se o usuário permitiu."""
@@ -864,27 +936,21 @@ class Game:
             self.check_stashes()
         for _ in range(10):  # shortcut: teto de 10 voltas; o que sobrar fica para o próximo ciclo
             before = self.fusions + self.stored
-            self.pending = set()
-            scanned = None  # fusões feitas até a última varredura do inventário nesta volta
+            self.pending, self.filter_checked, self.unscanned = set(), False, True
             self.open_chests()
             if self.materials or self.synthesis or self.gear:
                 self.ensure_hero()
-            if self.materials:
+            # Com Materiais na síntese, guardar primeiro esvaziaria a mochila: guarda o que sobrar dela.
+            after = self.synthesis and MATERIALS in self.types
+            if self.materials and not after:
                 self.store_materials()
             if self.gear and self.gear_first:
                 self.store_gear(dry_run)
-                scanned = self.fusions
             if self.synthesis:
-                if self.gear and self.gear_first and any(grade <= top for grade in self.pending):
-                    self.log(tr("Não vou fundir: há item marcado para guardar que ficou no inventário"))
-                else:
-                    while self.synthesize(self.prepare_cube(), top, dry_run):
-                        self.store_gear(dry_run)  # o item novo pode ser marcado: guarda antes de ele virar material
-                        scanned = self.fusions
-                        if any(grade <= top for grade in self.pending):
-                            self.log(tr("Parei de fundir: há item marcado para guardar que ficou no inventário"))
-                            break
-            if self.gear and scanned != self.fusions:  # sem fusão desde a última varredura, não há item novo
+                self.fuse(top, dry_run)
+            if self.materials and after:
+                self.store_materials()
+            if self.gear and self.unscanned:
                 self.store_gear(dry_run)  # o que a síntese criou, ou o que ela deixou para trás
             # Sem liberar espaço nesta volta, repetir não adianta nada.
             if dry_run or self.fusions + self.stored == before or not find_chests(self.grab()):
@@ -937,8 +1003,9 @@ def load_settings(path):
     Arquivo ausente: tudo no padrão. Arquivo ilegível ou com valor inválido: o que der para aproveitar volta,
     a síntese fica desligada (o padrão dela destrói itens) e "problem" vem verdadeiro.
     """
-    settings = {"language": "pt", "minutes": "10", "top": 2, "level": 8, "materials": True, "synthesis": True, "gear": False,
-                "gear_count": 7, "gear_first": True, "dry": False, "show": True, "rules": {}, "problem": False}
+    settings = {"language": "pt", "minutes": "10", "top": 2, "level": 8, "materials": True, "synthesis": True,
+                "types": [0], "kinds": [0, 1, 3], "stash_items": False, "gear": False, "gear_count": 7, "gear_first": True,
+                "dry": False, "show": True, "rules": {}, "problem": False}
 
     def whole(value, low, high):
         return type(value) is int and low <= value <= high
@@ -956,12 +1023,16 @@ def load_settings(path):
         return dict(settings, synthesis=False, problem=True)
 
     limits = {"top": (0, len(GRADES) - 1), "level": (0, len(LEVELS) - 1), "gear_count": (1, 7)}
+    choices = {"types": len(SYNTH_TYPES), "kinds": len(KINDS)}
     for key, default in list(settings.items()):
         if key in ("rules", "problem") or key not in saved:
             continue
         value = saved[key]
         if key in limits:
             valid = whole(value, *limits[key])
+        elif key in choices:
+            valid = (isinstance(value, list) and value and all(whole(i, 0, choices[key] - 1) for i in value)
+                     and len(set(value)) == len(value))
         elif key == "language":
             valid = value in lang.LANGUAGES
         elif key == "minutes":
@@ -993,7 +1064,9 @@ class App:
         self.game = None
         self.next_run = None
         self.asking = False
-        self.k = root.winfo_fpixels("1i") / 96  # escala do monitor
+        # Escala do monitor, menor se a janela não couber na tela: ela chega a 900 px em 100% e as letras crescem um pouco mais.
+        self.k = min(root.winfo_fpixels("1i") / 96, (root.winfo_screenheight() - 80) / 960)
+        root.tk.call("tk", "scaling", self.k * 96 / 72)
         root.title(f"TBH Bot {VERSION}")
         root.configure(bg=BG)
         root.resizable(False, False)
@@ -1014,6 +1087,7 @@ class App:
         self.minutes = tk.StringVar(value=saved["minutes"])
         self.materials = tk.BooleanVar(value=saved["materials"])
         self.synthesis = tk.BooleanVar(value=saved["synthesis"])
+        self.types, self.kinds, self.stash_items = set(saved["types"]), set(saved["kinds"]), saved["stash_items"]
         self.gear = tk.BooleanVar(value=saved["gear"])
         self.gear_count, self.editing = saved["gear_count"], 1
         self.rules = {n: saved["rules"].get(n, (set(), set())) for n in range(1, 8)}
@@ -1105,7 +1179,7 @@ class App:
             self.chip(row, str(value), lambda v=value: self.set_minutes(v)).pack(side="right", padx=(self.px(4), 0))
 
         card = self.card(parent, tr("NESTE CICLO"))
-        self.summary = [tk.Label(card, bg=CARD, font=(FONT, 10), anchor="w") for _ in range(4)]
+        self.summary = [tk.Label(card, bg=CARD, font=(FONT, 10), anchor="w", justify="left", wraplength=self.px(400)) for _ in range(4)]
         for line in self.summary:
             line.pack(fill="x")
 
@@ -1126,11 +1200,19 @@ class App:
         self.section(parent, tr("Guardar materiais"), self.materials, tr("Aba da bigorna (DLC). Desligue se você não tem."))
 
         body = self.section(parent, tr("Fazer a síntese"), self.synthesis, None)
-        self.label(body, tr("Nível"))
+        self.label(body, tr("O que fundir"))
+        self.synth_chips = self.chips(body, [kind[0] for kind in SYNTH_TYPES], 5, lambda i: self.flip_choice(self.types, i))
+        self.synth_chips[0].master.columnconfigure(tuple(range(5)), uniform="")  # larguras iguais alargariam a janela
+        self.kind_chips = self.chips(body, KINDS, 4, lambda i: self.flip_choice(self.kinds, i))
+        self.label(body, tr("Nível (só equipamento e acessórios)"))
         self.level_chips = self.chips(body, LEVELS, 5, self.choose_level)
         self.label(body, tr("Fundir até a raridade"))
         self.grade_chips = self.chips(body, GRADES, 5, self.choose)
         self.hint = self.note(body)
+        self.label(body, tr("De onde tirar os itens"))
+        self.source_chips = self.chips(body, ["Só da mochila", "Mochila e baú"], 2, lambda i: self.pick("stash_items", i == 1))
+        self.source_hint = self.note(body)
+        self.note(body).configure(text=tr("Relíquias e relicários contaminados não entram na síntese."))
 
         card = self.card(parent, tr("OPÇÕES"))
         for text, var in ((tr("Simular (não funde nem guarda equipamento)"), self.dry),
@@ -1261,6 +1343,12 @@ class App:
         self.rules[self.editing][group].symmetric_difference_update({index})
         self.refresh()
 
+    def flip_choice(self, chosen, index):
+        """A última opção ligada não desliga: a seleção nunca fica vazia."""
+        if chosen != {index}:
+            chosen ^= {index}
+        self.refresh()
+
     def clear_rule(self):
         for group in self.rules[self.editing]:
             group.clear()
@@ -1280,7 +1368,8 @@ class App:
         if not self.can_save:
             return
         settings = {"language": self.language, "minutes": self.minutes.get()[:8], "top": self.top, "level": self.level,
-                    "materials": self.materials.get(), "synthesis": self.synthesis.get(), "gear": self.gear.get(),
+                    "materials": self.materials.get(), "synthesis": self.synthesis.get(), "types": sorted(self.types),
+                    "kinds": sorted(self.kinds), "stash_items": self.stash_items, "gear": self.gear.get(),
                     "gear_count": self.gear_count, "gear_first": self.gear_first, "dry": self.dry.get(),
                     "show": self.show.get(),
                     "rules": {n: [sorted(t), sorted(g)] for n, (t, g) in self.rules.items() if t or g}}
@@ -1294,7 +1383,16 @@ class App:
             pass  # pasta sem permissão de escrita: vale só para esta vez
 
     def fuse_top(self):
-        return min(self.top, 3) if self.level == 0 else self.top  # Lv1~10 não tem Imortal
+        limited = self.level == 0 and self.types <= set(GEAR_TYPES)
+        return min(self.top, 3) if limited else self.top  # Lv1~10 não tem Imortal
+
+    def type_names(self, kinds):
+        """Nomes dos tipos, com o nível nos que têm nível."""
+        return ", ".join(tr(SYNTH_TYPES[i][0]) + (f" Lv{LEVELS[self.level]}" if i in GEAR_TYPES else "") for i in sorted(kinds))
+
+    def stash_types(self):
+        """Tipos escolhidos que vão mesmo usar os itens do baú."""
+        return {i for i in self.types if uses_stash(i, self.stash_items, self.gear.get())}
 
     def refresh(self):
         """Redesenha o que está ligado, escolhido e o resumo do ciclo."""
@@ -1315,10 +1413,27 @@ class App:
         top = self.fuse_top()
         for i, chip in enumerate(self.grade_chips):
             self.paint(chip, i <= top, GRADE_COLORS[i])
-        risky = top >= 3
+        for chips, chosen in ((self.synth_chips, self.types), (self.kind_chips, self.kinds)):
+            for i, chip in enumerate(chips):
+                self.paint(chip, i in chosen)
+        if MATERIALS in self.types:
+            self.kind_chips[0].master.pack(fill="x", after=self.synth_chips[0].master)
+        else:
+            self.kind_chips[0].master.pack_forget()
+        risky, names = top >= 3, self.type_names(self.types)
+        unique = tr(" Equipamento único fica de fora.") if self.types & set(GEAR_TYPES) else ""
         self.hint.configure(fg=GOLD if risky else MUTED,
-                            text=(tr("Atenção: vai destruir itens ") + tr(" e ").join(tr(g) for g in GRADES[3:top + 1]) + ".") if risky
-                            else tr("Funde de Comum até {grade}, sem equipamento único.", grade=tr(GRADES[top])))
+                            text=(tr("Atenção: vai destruir itens {grades}: {types}.", types=names,
+                                     grades=tr(" e ").join(tr(g) for g in GRADES[3:top + 1])) if risky
+                                  else tr("Funde de Comum até {grade}: {types}.", grade=tr(GRADES[top]), types=names)) + unique)
+        for i, chip in enumerate(self.source_chips):
+            self.paint(chip, (i == 1) == self.stash_items)
+        from_stash = self.stash_types()
+        notes = [tr("Destrói também itens guardados no baú.") if from_stash
+                 else tr("Nada do baú é usado.")]
+        if self.stash_items and from_stash != self.types:
+            notes.append(tr("Equipamento e acessórios só da mochila: Guardar equipamentos ligado."))
+        self.source_hint.configure(text=" ".join(notes), fg=GOLD if from_stash else MUTED)
         self.count_label.configure(text=str(self.gear_count))
         active = self.active_rules()
         for i, chip in enumerate(self.tab_chips):
@@ -1354,8 +1469,11 @@ class App:
             gear_line = (tr("Guardar equipamentos nos baús {numbers}{sim}", numbers=numbers, sim=sim), True)
         else:
             gear_line = (tr("Guardar equipamentos: defina o que vai em cada baú"), None)
-        fuse = (tr("Síntese Lv{level} até {grade}{sim}", level=LEVELS[self.level], grade=tr(GRADES[self.fuse_top()]), sim=sim) if synthesis else tr("Síntese"), synthesis)
-        steps = [(tr("Abrir baús"), True), materials] + ([gear_line, fuse] if self.gear_first else [fuse, gear_line])
+        fuse = (tr("Síntese até {grade}: {types}{stash}{sim}", grade=tr(GRADES[self.fuse_top()]), types=self.type_names(self.types),
+                   stash=tr(", com itens do baú") if self.stash_types() else "", sim=sim) if synthesis else tr("Síntese"), synthesis)
+        steps = [gear_line, fuse] if self.gear_first else [fuse, gear_line]
+        steps.insert(steps.index(fuse) + 1 if synthesis and MATERIALS in self.types else 0, materials)
+        steps.insert(0, (tr("Abrir baús"), True))
         for line, (text, on) in zip(self.summary, steps):
             mark, color = ("!", GOLD) if on is None else ("✔", TEXT) if on else ("✖", MUTED)
             line.configure(text=f"{mark}  {text}" + ("" if on is not False else tr(" — desligado")), fg=color)
@@ -1436,13 +1554,14 @@ class App:
         if self.gear.get() and not self.active_rules():
             self.log(tr("PAREI: defina o que vai em cada baú, ou desligue Guardar equipamentos"))
             return
-        top = self.fuse_top()
-        if top >= 3 and self.synthesis.get() and not self.dry.get():
+        top, from_stash = self.fuse_top(), self.stash_types()
+        if (top >= 3 or from_stash) and self.synthesis.get() and not self.dry.get():
             self.asking = True
             yes = messagebox.askyesno(
-                tr("Fundir itens raros?"),
-                tr("O bot vai fundir itens Lv{level} até {grade}. Isso destrói os itens e não tem volta.\n\nLigar mesmo assim?",
-                   level=LEVELS[self.level], grade=tr(GRADES[top])), icon="warning", default="no", parent=self.root)
+                tr("Fundir estes itens?"),
+                tr("O bot vai fundir itens de Comum até {grade}: {types}.", grade=tr(GRADES[top]), types=self.type_names(self.types))
+                + (tr("\n\nOs itens guardados no baú também serão usados: {types}.", types=self.type_names(from_stash)) if from_stash else "")
+                + tr("\n\nIsso destrói os itens e não tem volta. Ligar mesmo assim?"), icon="warning", default="no", parent=self.root)
             self.asking = False
             if not yes:
                 return
@@ -1452,6 +1571,7 @@ class App:
         self.game.may_show = self.show.get()
         self.game.level = self.level
         self.game.materials, self.game.synthesis = self.materials.get(), self.synthesis.get()
+        self.game.types, self.game.kinds, self.game.stash_items = sorted(self.types), set(self.kinds), self.stash_items
         self.game.gear, self.game.gear_first = self.gear.get(), self.gear_first
         self.game.gear_count, self.game.gear_rules = self.gear_count, self.active_rules()
         self.worker = threading.Thread(target=self.run, args=(self.game, minutes, self.top, self.dry.get()), daemon=True)
@@ -1475,7 +1595,6 @@ class App:
                     known = isinstance(error, Abort)
                     self.log(tr("PAREI este ciclo: {error}", error=error) if known
                              else tr("ERRO: {kind}: {error}", kind=type(error).__name__, error=error))
-                    game.filter = None  # o filtro pode ter mudado: ajustar de novo
                     save_error_shot(game)
                 self.log(tr("Próximo ciclo em {minutes} min", minutes=f"{minutes:g}"))
                 self.next_run = time.monotonic() + minutes * 60
@@ -1487,7 +1606,8 @@ class App:
 if __name__ == "__main__":
     if "--check" in sys.argv:  # confere se o .exe achou e abriu todos os modelos
         names = ("anvil_on btn_cube btn_stash chest chest_plague chest_stage chest_stage_plague cube_title "
-                 "inv_plus inv_sort only_bag set_title stash_title sword synth_icon").split() + [f"lv{i}" for i in range(len(LEVELS))]
+                 "inv_plus inv_sort only_bag set_title stash_and_bag stash_title synth_icon").split()
+        names += [f"lv{i}" for i in range(len(LEVELS))] + [icon for _, icon, _, _ in SYNTH_TYPES]
         ok = all(load(n) is not None for n in names)
         gear.Ocr().read(np.zeros((60, 200, 3), np.uint8))  # o ocr.ps1 foi junto e o Windows tem OCR
         sys.exit(0 if ok else 1)
