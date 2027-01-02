@@ -205,18 +205,40 @@ def inventory_shown(img, anchor):
         cv2.matchTemplate(area, load("inv_sort"), cv2.TM_CCOEFF_NORMED))[1] >= 0.9
 
 
+# Balões de baú e o centro da primeira das 10 bolinhas, a partir do centro do modelo.
+CHESTS = {"chest_stage": (-21, 18), "chest": (-22, 19), "chest_stage_plague": (-21, 20), "chest_plague": (-22, 21)}
+
+
 def find_chests(img):
-    """Balões de baú acima dos heróis: estágio e comum, normais e da peste."""
+    """Balões de baú (x, y, tipo) acima dos heróis: estágio e comum, normais e da peste."""
     found = []
-    for name in ("chest_stage", "chest", "chest_stage_plague", "chest_plague"):
+    for name in CHESTS:
         model = load(name)
         scores = cv2.matchTemplate(img, model, cv2.TM_CCOEFF_NORMED)
         h, w = model.shape[:2]
         for y, x in zip(*np.where(scores >= 0.85)):
-            point = (int(x) + w // 2, int(y) + h // 2)
-            if all(abs(point[0] - p) > w or abs(point[1] - q) > h for p, q in found):
+            point = (int(x) + w // 2, int(y) + h // 2, name)
+            if all(abs(point[0] - p) > w or abs(point[1] - q) > h for p, q, _ in found):
                 found.append(point)
     return found
+
+
+def chest_amount(img, x, y, name):
+    """Baús guardados no balão: bolinha cheia vale 1 e roxa vale 2. Ilegível = None."""
+    x, y = x + CHESTS[name][0], y + CHESTS[name][1]
+    area = img[max(y - 3, 0):y + 12, max(x - 3, 0):x + 45].astype(int)
+    if area.shape != (15, 48, 3):
+        return None
+    light = np.median(area[7, :, 1])  # fundo entre as duas linhas: o balão escurece com o cursor em cima
+    marks = []
+    for top in (0, 9):
+        for left in (0, 10, 21, 31, 42):  # só o miolo da bolinha de 6 px: tolera 1 px de erro na posição
+            blue, green, red = area[top + 2:top + 4, left + 2:left + 4].mean(axis=(0, 1))
+            marks.append(0 if green >= light / 2 else 2 if min(blue, red) > 2 * green else 1)
+    # Enchem em ordem e só ficam roxas depois das 10 cheias: fora disso há algo na frente do balão.
+    if not marks[0] or marks != sorted(marks, reverse=True) or {0, 2} <= set(marks):
+        return None
+    return sum(marks)
 
 
 def tap(key):
@@ -349,23 +371,80 @@ class Game:
         return anchor
 
     # 1) baús
+    def covered(self, x, y):
+        """Há outra janela por cima do balão? A de trás não conta: o vazio do jogo deixa o ponto passar até ela."""
+        order = []  # da janela da frente para a do fundo
+        win32gui.EnumWindows(lambda hwnd, _: order.append(hwnd), None)
+        for dx, dy in ((-20, -12), (20, -12), (-20, 12), (20, 12)):
+            under = win32gui.WindowFromPoint((x + dx + self.origin[0], y + dy + self.origin[1]))
+            root = under and win32gui.GetAncestor(under, win32con.GA_ROOT)
+            if next((hwnd for hwnd in order if hwnd in (root, self.hwnd)), self.hwnd) != self.hwnd:
+                return True
+        return False
+
+    def count_chests(self, seen, clicked):
+        """Balões à vista; o que baixou em relação a `seen` (tipo: quantidade, x, y) foi aberto e entra na conta."""
+        previous = None
+        for _ in range(5):  # só vale em duas leituras seguidas iguais: o balão pode piscar
+            img = self.grab()
+            chests = find_chests(img)
+            amounts = {name: chest_amount(img, x, y, name) for x, y, name in chests}
+            if amounts == previous:
+                for x, y, name in chests:
+                    amount = amounts[name]
+                    if amount is not None:
+                        self.chests += max(seen.get(name, (0,))[0] - amount, 0)
+                        seen[name] = amount, x, y
+                for name in seen.keys() - amounts.keys():
+                    amount, x, y = seen[name]
+                    # Sumir só é abrir se o bot clicou neste balão e nenhuma janela o esconde.
+                    if name in clicked and not self.covered(x, y):
+                        self.chests += amount
+                        seen[name] = 0, x, y
+                break
+            previous = amounts
+            self.sleep(0.2)
+        return chests
+
     def open_chests(self):
-        for i in range(40):  # quatro balões com até 10 baús cada
-            chests = find_chests(self.grab())
-            if not chests:
-                return
-            self.log(tr("Abrindo baú"))
-            chest = chests[i % len(chests)]  # alterna: um balão travado não impede o outro
-            try:
-                self.click(chest, right=True, wait=0.8)
-            except Abort as error:
-                if "mouse" in str(error):
+        before, seen, clicked = self.chests, {}, set()
+        try:
+            for i in range(40):  # shortcut: teto de 40 cliques; o que sobrar fica para o próximo ciclo
+                chests = self.count_chests(seen, clicked)
+                if not chests:
+                    return
+                if not i:
+                    self.log(tr("Abrindo baú"))
+                chest = chests[i % len(chests)]  # alterna: um balão travado não impede o outro
+                try:
+                    self.click(chest, right=True, wait=0.8)
+                except Stop:  # quase sempre na espera depois do clique
+                    clicked.add(chest[2])
                     raise
-                # O balão muda de lugar quando sobra só um: baú nunca derruba o ciclo.
-                self.log(tr("Baú pulado: {error}", error=error))
-                return
-            self.chests += 1
-            self.park(chest)
+                except Abort as error:
+                    self.count_chests(seen, clicked)  # o clique anterior pode ter aparecido só agora
+                    if "mouse" in str(error):
+                        raise
+                    # O balão muda de lugar quando sobra só um: baú nunca derruba o ciclo.
+                    self.log(tr("Baú pulado: {error}", error=error))
+                    return
+                clicked.add(chest[2])
+                self.park(chest)
+            self.count_chests(seen, clicked)
+        except Stop:
+            if clicked:  # o último clique já foi dado: espera a tela e lê mais uma vez, sem mexer no mouse
+                stop, self.stop = self.stop, threading.Event()
+                try:
+                    self.sleep(0.8)
+                    self.count_chests(seen, clicked)
+                except Abort:
+                    pass
+                finally:
+                    self.stop = stop
+            raise
+        finally:
+            if self.chests > before:
+                self.log(tr("Baús abertos: {count}", count=self.chests - before))
 
     # 2) stash de materiais
     def store_materials(self):

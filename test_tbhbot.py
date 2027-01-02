@@ -96,7 +96,35 @@ g.level = 0
 assert [b.is_checked(settings, panel[0] + x, panel[1] + y) for x, y in g.level_boxes()][:4] == [True, False, False, False]
 # baús da peste: os quatro balões juntos, sem repetir nenhum
 plague = b.find_chests(cv2.imread("dev/plague_chests.png"))
-assert sorted(x // 96 for x, _ in plague) == [0, 1, 2, 3], plague
+assert sorted(x // 96 for x, *_ in plague) == [0, 1, 2, 3], plague
+# quantidade pelas bolinhas: capturas reais, e de 0 a 20 pintadas sobre os quatro balões
+def amounts(img):
+    return {name: b.chest_amount(img, x, y, name) for x, y, name in b.find_chests(img)}
+for file, want in (("plague_chests.png", {"chest_stage_plague": 14, "chest_plague": 14, "chest_stage": 2, "chest": 2}),
+                   ("chest_dots.png", {"chest_stage": 1, "chest": 2}), ("chest_full.png", {"chest_stage": 18, "chest": 20}),
+                   ("main.png", {"chest": 1}), ("inventory_grades.png", {"chest": 19}),
+                   ("two_chests.webp", {"chest_stage": 2, "chest": 2})):
+    assert amounts(cv2.imread("dev/" + file)) == want, (file, amounts(cv2.imread("dev/" + file)))
+balloons = cv2.imread("dev/plague_chests.png")
+def painted(x, y, name, marks):
+    img = balloons.copy()
+    x, y = x + b.CHESTS[name][0], y + b.CHESTS[name][1]
+    full = (115, 45, 0) if name == "chest_stage" else (24, 48, 66)
+    for i, mark in enumerate(marks):
+        left, top = x - 3 + (0, 10, 21, 31, 42)[i % 5], y - 3 + 9 * (i // 5)
+        img[top:top + 6, left:left + 6] = ((215, 215, 215), full, (240, 25, 157))[mark]
+    return img
+for x, y, name in plague:
+    for n in range(21):
+        img = painted(x, y, name, [(n > i) + (n > 10 + i) for i in range(10)])
+        for shade in (1, 0.5):  # cursor em cima escurece o balão
+            dark = (img * shade).astype(np.uint8)
+            for dx, dy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1)):
+                assert b.chest_amount(dark, x + dx, y + dy, name) == (n or None), (name, n, shade, dx, dy)
+        assert n == 0 or amounts(img)[name] == n, (name, n)  # as bolinhas não atrapalham achar o balão
+    for marks in ([0, 1] + [0] * 8, [2] + [0] * 9, [1, 2] + [1] * 8):
+        assert b.chest_amount(painted(x, y, name, marks), x, y, name) is None, marks
+    assert b.chest_amount(balloons[:y + 20], x, y, name) is None  # balão cortado pela borda
 # equipamentos: balões reais, abas do baú e linhas do inventário
 import gear
 ocr = gear.Ocr()

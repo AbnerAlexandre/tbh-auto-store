@@ -89,6 +89,7 @@ EN = {
     "qualquer raridade": "any rarity",
     "Sem itens para mais sínteses; aguardo o próximo ciclo": "No items left for more syntheses; waiting for next cycle",
     "Abrindo baú": "Opening chest",
+    "Baús abertos: {count}": "Chests opened: {count}",
     "Baú pulado: {error}": "Chest skipped: {error}",
     "Guardando materiais": "Storing materials",
     "Não consegui ler um item; ele fica no inventário": "Couldn't read an item; it stays in inventory",

@@ -85,9 +85,72 @@ assert g.window("stash_title", "btn_stash") == (1, 1) and ui["clicks"] == 2, ui
 # baú que não dá para clicar não derruba o ciclo
 def blocked(point, right=False, wait=0):
     raise b.Abort("outra janela está na frente do jogo")
-g.click, b.find_chests = blocked, lambda img: [(5, 5)]
+find_chests, chest_amount = b.find_chests, b.chest_amount
+g.grab = lambda: np.zeros((9, 9, 3), np.uint8)
+g.click, b.find_chests = blocked, lambda img: [(5, 5, "chest")]
 g.open_chests()
 assert g.chests == 0
+
+# conta os baús pelas bolinhas, não pelos cliques: cada item é um quadro {tipo: quantidade}; o último se repete
+def opened(frames, blocked_at=None, error="outra janela está na frente do jogo", covered=False, stop_at=None):
+    lines, clicks = [], []
+    g = b.Game(threading.Event(), lines.append)
+    frames = [{"chest": f} if isinstance(f, int) else f for f in frames]
+    g.sleep = g.park = lambda *a: None
+    g.covered = lambda x, y: covered
+    def grab():
+        if g.stop.is_set(): raise b.Stop
+        return frames.pop(0) if len(frames) > 1 else frames[0]
+    def click(point, right=False, wait=0):
+        if len(clicks) == blocked_at: raise b.Abort(error)
+        clicks.append(point[2])
+        if len(clicks) == stop_at:
+            g.stop.set()
+            raise b.Stop
+    g.grab, g.click = grab, click
+    b.find_chests = lambda img: [(5, 5, name) for name in img]
+    b.chest_amount = lambda img, x, y, name: img[name]
+    try:
+        g.open_chests()
+    except b.Abort as stopped:
+        assert "mouse" in str(stopped)
+    except b.Stop:
+        assert g.stop.is_set() and len(clicks) == stop_at  # continua desligado e sem clicar de novo
+    assert lines.count("Abrindo baú") == 1 and lines.count(f"Baús abertos: {g.chests}") == (g.chests > 0), lines
+    return g.chests, clicks
+assert opened([20, 20, {}]) == (20, ["chest"])  # um clique abriu todos
+assert opened([3, 3, 3, 3, 1, 1, {}]) == (3, ["chest"] * 3)  # a tela atrasou um clique
+assert opened([5, 5, {}, 5, 5, 4, 4, {}])[0] == 5  # piscou por um quadro
+assert opened([2, 2, 1, 1, 4, 4, {}])[0] == 5  # caíram três no meio
+assert opened([3, 3, {"chest": None}, {"chest": None}, {}])[0] == 3  # ilegível no meio
+assert opened([{"chest": None}])[0] == 0  # nunca legível: não inventa e para no teto
+assert opened([{"chest": 2, "chest_stage": 1}] * 2 + [{"chest": 1, "chest_stage": 1}] * 2 + [{"chest": 1}] * 2 + [{}]) == (
+    3, ["chest", "chest_stage", "chest"])
+assert opened([6, 6, 6, 6, 2], blocked_at=1)[0] == 4  # o clique falhou, mas o anterior abriu
+assert opened([6, 6, 6, 6, 2], blocked_at=1, error="o mouse foi movido durante um clique")[0] == 4
+assert opened([9] * 80 + [7]) == (2, ["chest"] * 40)  # só apareceu depois do último clique
+both = {"chest_stage": 18, "chest": 20}
+for error in ("outra janela está na frente do jogo", "o mouse foi movido durante um clique"):
+    assert opened([both, both, {}], blocked_at=0, error=error) == (0, [])  # sumiram sem nenhum clique
+assert opened([both, both, {}]) == (18, ["chest_stage"])  # só vale o balão clicado
+assert opened([both, both, {}], covered=True) == (0, ["chest_stage"])  # clicou, mas uma janela cobriu tudo
+assert opened([6, 6, 4, 4, {}], covered=True)[0] == 2  # o que se viu baixar antes de cobrir continua valendo
+assert opened([6, 6, 4], stop_at=1) == (2, ["chest"])  # ESC logo depois do clique
+assert opened([6, 6, {}], stop_at=1) == (6, ["chest"])
+b.find_chests, b.chest_amount = find_chests, chest_amount
+
+# balão coberto: só vale janela acima do jogo (2); a de trás (3) aparece pelo vazio dele
+real = b.win32gui.EnumWindows, b.win32gui.WindowFromPoint, b.win32gui.GetAncestor
+g = b.Game(threading.Event(), lambda m: None)
+g.hwnd, g.origin = 2, (100, 50)
+b.win32gui.EnumWindows = lambda add, extra: [add(hwnd, extra) for hwnd in (1, 2, 3)]
+b.win32gui.GetAncestor = lambda hwnd, flag: hwnd
+for under, want in ((0, False), (1, True), (2, False), (3, False)):
+    b.win32gui.WindowFromPoint = lambda point: under
+    assert g.covered(30, 30) == want, under
+b.win32gui.WindowFromPoint = lambda point: 1 if point[0] > 140 else 2  # cobre só a metade direita
+assert g.covered(30, 30)
+b.win32gui.EnumWindows, b.win32gui.WindowFromPoint, b.win32gui.GetAncestor = real
 
 # baús que caem durante a fusão: repete até não sobrar; simulação faz uma volta só
 g = b.Game(threading.Event(), lambda m: None)
