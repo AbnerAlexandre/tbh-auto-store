@@ -42,7 +42,11 @@ def fake_game(stock, kind=0):
     g.click, g.set_filter, g.filled, g.check_cube = click, set_filter, filled, lambda *a: None
     g.left_level = lambda c, img: state.get("jumped", False)
     g.select_level = lambda c: state.update(reselected=True, jumped=False)
-    b.slot_grade = lambda img, x, y: state["slots"][0]
+    def slot_grade(img, x, y):
+        if state["slots"] == ["?"]:  # resultado da fusão: um grau acima, ou o que o teste mandar
+            return state["made"] if "made" in state else b.GRADES[b.GRADES.index(state["crafts"][-1]) + 1]
+        return state["slots"][0]
+    b.slot_grade = slot_grade
     return g, cube, state
 
 g, cube, st = fake_game({"Comum": 27, "Raro": 9, "Lendário": 90})
@@ -402,6 +406,10 @@ assert g.synthesize(cube, 0, 2, False) is True and st["crafts"] == ["Incomum"], 
 g, cube, st = fake_game({"Incomum": 9})
 g.gear, g.gear_rules = True, {1: ({0}, {5})}
 assert not g.synthesize(cube, 0, 2, False)
+for made, top, stops in (("Raro", 2, True), ("Incomum", 2, False), (None, 2, True), (None, 1, False), ("Raro", 1, False)):
+    g, cube, st = fake_game({"Comum": 9})  # vale o grau que saiu de fato: 9 Comum podem dar um Raro
+    g.gear, g.gear_rules, st["made"] = True, {1: (set(), {2})}, made
+    assert bool(g.synthesize(cube, 0, top, False)) == stops, (made, top)
 g, cube, st = fake_game({"Incomum": 9}, 2)  # material nunca manda varrer o inventário
 g.gear, g.gear_rules = True, {1: (set(), {2})}
 assert not g.synthesize(cube, 2, 2, False) and st["crafts"] == ["Incomum"]

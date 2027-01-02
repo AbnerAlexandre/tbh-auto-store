@@ -885,6 +885,7 @@ class Game:
             self.click(self.at(cube, CUBE_CRAFT), wait=3.0)
             if not self.until(lambda: self.filled(cube)[1] == [self.at(cube, MIDDLE)], 6):
                 raise Abort(tr("resultado da síntese não apareceu só no meio do cubo"))
+            made = slot_grade(self.filled(cube)[0], *self.at(cube, MIDDLE))  # pode pular graus: 9 Comum já deram um Raro
             self.click(self.at(cube, MIDDLE), right=True, wait=1.0)
             emptied = lambda: not self.filled(cube)[1]
             if not self.until(emptied) and self.materials:  # mochila cheia: guardar os materiais abre espaço
@@ -895,9 +896,9 @@ class Game:
             self.fusions += 1
             self.log(tr("Fundido: 9 {grade} ({type})", grade=tr(grade), type=name))
             self.unscanned |= kind in GEAR_TYPES
-            made = GRADES.index(grade) + 1
-            if (kind in GEAR_TYPES and self.gear and self.gear_first and made <= top
-                    and gear.wanted_grade(self.gear_rules, made)):
+            possible = [GRADES.index(made)] if made else range(top + 1)  # cor ilegível: pode ser qualquer um
+            if (kind in GEAR_TYPES and self.gear and self.gear_first
+                    and any(g <= top and gear.wanted_grade(self.gear_rules, g) for g in possible)):
                 return True
 
     def protect_gear(self, dry_run):

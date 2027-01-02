@@ -14,6 +14,7 @@ Versões no formato [SemVer](https://semver.org/lang/pt-BR/). Cada uma tem uma t
 - "Baús abertos" conta os baús pelas bolinhas dos balões, e não os cliques.
 - O ciclo não para mais com "não consegui selecionar o nível" quando o cubo estava em um tipo sem nível.
 - Guardar equipamentos termina no primeiro item abaixo de todas as raridades marcadas e não relê itens depois de rolar. Varre de novo quando algo novo pode ter chegado, para não fundir um item marcado.
+- O item criado é protegido pelo grau que saiu de fato: a síntese pode pular graus, e um item marcado podia ser fundido de novo.
 - A janela cabe em telas menores com escala do Windows acima de 100%.
 
 ## 1.3.0 - 2026-12-31
