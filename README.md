@@ -36,7 +36,7 @@ Clica com o botão direito nos balões de baú, de estágio e comum, inclusive o
 
 <img src="docs/stash.png" alt="Stash na aba de materiais" width="340">
 
-Abre a stash na aba de materiais (ícone de bigorna) e clica em **Guardar Tudo**. Essa aba vem em uma **DLC paga**: a opção começa ligada, desligue se você não tiver. Com **Materiais** na síntese, ele funde primeiro e guarda o que sobrar.
+Abre a stash na aba de materiais (ícone de bigorna) e clica em **Guardar Tudo**. Essa aba vem em uma **DLC paga**: a opção começa ligada, desligue se você não tiver. Com **Materiais** na síntese só da mochila, ele funde primeiro e guarda o que sobrar.
 
 ### Sintetiza no cubo (opcional)
 

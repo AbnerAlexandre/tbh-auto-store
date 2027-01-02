@@ -595,7 +595,8 @@ class Game:
             raise Abort(tr("abra a janela HERO (tecla Tab) no jogo"))
         if not inventory_shown(self.grab(), anchor):
             raise Abort(tr("abra a aba Inventário na janela HERO"))
-        self.click(self.at(anchor, INV_SORT), wait=1.0)  # ordena por raridade; não move nada para fora
+        for _ in range(2):  # ordena por raridade, sempre da maior para a menor; o 2º clique cobre um 1º perdido
+            self.click(self.at(anchor, INV_SORT))
         self.point_at(self.at(anchor, INV_AWAY))
         self.scroll(anchor, 30)
         previous, full, still, current = None, set(), 0, None
@@ -716,6 +717,9 @@ class Game:
                 raise Abort(tr("não consegui mudar o cubo de Contínuo para Único"))
         if any(slot_filled(self.grab(), *self.at(cube, s)) for s in SLOTS):  # sobra de ciclo interrompido
             self.click(self.at(cube, CUBE_RETURN))  # devolve ao inventário, não destrói
+            if self.filled(cube)[1] and self.materials:  # mochila cheia: guardar os materiais abre espaço
+                self.store_materials()
+                self.click(self.at(cube, CUBE_RETURN))
             if self.filled(cube)[1]:
                 raise Abort(tr("o cubo já tem itens; esvazie antes de ligar o bot"))
         if types_open(self.grab(), cube):  # o jogador deixou a lista de tipos aberta
@@ -882,7 +886,11 @@ class Game:
             if not self.until(lambda: self.filled(cube)[1] == [self.at(cube, MIDDLE)], 6):
                 raise Abort(tr("resultado da síntese não apareceu só no meio do cubo"))
             self.click(self.at(cube, MIDDLE), right=True, wait=1.0)
-            if not self.until(lambda: not self.filled(cube)[1]):
+            emptied = lambda: not self.filled(cube)[1]
+            if not self.until(emptied) and self.materials:  # mochila cheia: guardar os materiais abre espaço
+                self.store_materials()
+                self.click(self.at(cube, MIDDLE), right=True, wait=1.0)
+            if not self.until(emptied):
                 raise Abort(tr("não consegui retirar o item (inventário cheio?)"))
             self.fusions += 1
             self.log(tr("Fundido: 9 {grade} ({type})", grade=tr(grade), type=name))
@@ -892,17 +900,26 @@ class Game:
                     and gear.wanted_grade(self.gear_rules, made)):
                 return True
 
+    def protect_gear(self, dry_run):
+        """Varre até não achar nada novo: o que cai durante uma varredura vai para o fim, fora da vista dela."""
+        for _ in range(5):  # shortcut: teto de 5 passadas; nas seguintes só o que é novo abre balão
+            before = self.stored, len(self.ignored)
+            self.store_gear(dry_run)
+            if (self.stored, len(self.ignored)) == before:
+                return
+
     def fuse(self, top, dry_run):
         """Síntese de cada tipo escolhido. Item marcado que ficou no inventário só impede os tipos que podem gastá-lo."""
         for kind in self.types:
             while True:
+                if kind in GEAR_TYPES and self.gear and self.gear_first and self.unscanned:
+                    self.protect_gear(dry_run)  # o que foi criado ou caiu desde a última varredura pode ser marcado
                 if kind in GEAR_TYPES and self.gear_first and any(grade <= top for grade in self.pending):
                     self.log(tr("{type}: não vou fundir, há item marcado para guardar que ficou no inventário",
                                 type=tr(SYNTH_TYPES[kind][0])))
                     break
                 if not self.synthesize(self.prepare_cube(kind), kind, top, dry_run):
                     break
-                self.store_gear(dry_run)  # o item novo pode ser marcado: guarda antes de ele virar material
 
     def ensure_hero(self):
         """Reabre a janela HERO com Tab, se o usuário permitiu."""
@@ -940,12 +957,12 @@ class Game:
             self.open_chests()
             if self.materials or self.synthesis or self.gear:
                 self.ensure_hero()
-            # Com Materiais na síntese, guardar primeiro esvaziaria a mochila: guarda o que sobrar dela.
-            after = self.synthesis and MATERIALS in self.types
+            # Com Materiais na síntese só da mochila, guardar primeiro a esvaziaria: guarda o que sobrar dela.
+            after = self.synthesis and MATERIALS in self.types and not self.stash_items
             if self.materials and not after:
                 self.store_materials()
             if self.gear and self.gear_first:
-                self.store_gear(dry_run)
+                self.protect_gear(dry_run)
             if self.synthesis:
                 self.fuse(top, dry_run)
             if self.materials and after:
@@ -1472,7 +1489,7 @@ class App:
         fuse = (tr("Síntese até {grade}: {types}{stash}{sim}", grade=tr(GRADES[self.fuse_top()]), types=self.type_names(self.types),
                    stash=tr(", com itens do baú") if self.stash_types() else "", sim=sim) if synthesis else tr("Síntese"), synthesis)
         steps = [gear_line, fuse] if self.gear_first else [fuse, gear_line]
-        steps.insert(steps.index(fuse) + 1 if synthesis and MATERIALS in self.types else 0, materials)
+        steps.insert(steps.index(fuse) + 1 if synthesis and MATERIALS in self.types and not self.stash_items else 0, materials)
         steps.insert(0, (tr("Abrir baús"), True))
         for line, (text, on) in zip(self.summary, steps):
             mark, color = ("!", GOLD) if on is None else ("✔", TEXT) if on else ("✖", MUTED)

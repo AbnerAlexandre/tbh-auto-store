@@ -70,6 +70,19 @@ g, cube, st = fake_game({"Comum": 18})
 g.synthesize(cube, 0, 2, True)
 assert st["crafts"] == [] and st["slots"] == [], st  # simulação não funde e devolve
 
+# mochila cheia prende o resultado no cubo: guarda os materiais e retira de novo; sem essa opção, para
+for materials in (True, False):
+    g, cube, st = fake_game({"Comum": 9}, 2)
+    g.materials, st["full"], press = materials, True, g.click
+    g.store_materials = lambda: st.update(full=False)
+    g.click = lambda point, right=False, wait=0: None if right and st["full"] else press(point, right, wait)
+    g.until = lambda check, seconds=4.0: check()
+    try:
+        g.synthesize(cube, 2, 2, False); stuck = False
+    except b.Abort:
+        stuck = True
+    assert stuck != materials and st["crafts"] == ["Comum"], (materials, st)
+
 # incompleto e de cor desconhecida: devolve sem erro; com 9, para sem fundir
 for count in (4, 9):
     g, cube, st = fake_game({"Comum": count}, 3)
@@ -316,7 +329,7 @@ assert sent == [] and g.pending == {2}, g.pending
 g, sent = inventory_game([bow], 0, dry=True)
 assert sent == [], sent
 
-assert g.clicked == [b.Game.at((100, 900), b.INV_SORT)], g.clicked  # ordena antes de ler
+assert g.clicked == [b.Game.at((100, 900), b.INV_SORT)] * 2, g.clicked  # ordena antes de ler
 # borda de grau que nenhum baú quer: nem abre o balão
 g, sent = inventory_game([bow], 0, rules={1: (set(), {5})})
 assert sent == [] and g.hovered == [], g.hovered
@@ -544,10 +557,29 @@ def round_of(types, left=(), stash=False, made=()):
     return done
 assert round_of([0, 1]) == [False, "mat", "guarda", 0, 1]  # False: a volta começa com o filtro por conferir
 for stash in (False, True):
-    assert round_of([0, 1, 2, 3, 4], stash=stash) == [False, "guarda", 0, 1, 2, 3, 4, "mat"]
+    want = ["mat", "guarda", 0, 1, 2, 3, 4] if stash else ["guarda", 0, 1, 2, 3, 4, "mat"]
+    assert round_of([0, 1, 2, 3, 4], stash=stash) == [False] + want
 assert round_of([0, 1, 2, 4], left={1}) == [False, "guarda", 2, 4, "mat"]
 assert round_of([0, 1], left={1}) == [False, "mat", "guarda"]
 assert round_of([0, 2], made=[0]) == [False, "guarda", 0, "guarda", 0, 2, "mat"]
+
+# varre de novo enquanto achar algo novo (o que caiu durante a varredura) e antes de cada tipo que pode gastar equipamento
+g = b.Game(threading.Event(), lambda m: None)
+drops, passes = [1, 1, 0], []
+def store(dry):
+    g.stored += drops[len(passes)]; passes.append(1); g.unscanned = False
+g.store_gear = store
+g.protect_gear(False)
+assert len(passes) == 3, passes
+g, done = b.Game(threading.Event(), lambda m: None), []
+g.gear, g.types, g.unscanned = True, [0, 1, 2], False
+def synthesize(cube, kind, top, dry):
+    done.append(kind); g.unscanned = kind == 0
+def store(dry):
+    done.append("guarda"); g.unscanned = False
+g.synthesize, g.prepare_cube, g.store_gear = synthesize, lambda kind: None, store
+g.fuse(2, False)
+assert done == [0, "guarda", 1, 2], done
 
 # sem permissão não aperta Tab; com permissão aperta até a HERO aparecer
 g = b.Game(threading.Event(), lambda m: None)

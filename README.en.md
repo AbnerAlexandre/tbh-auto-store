@@ -38,7 +38,7 @@ Right-clicks the chest balloons, stage and common, including the **plague chests
 
 <img src="docs/stash.png" alt="Stash on the materials tab" width="340">
 
-Opens the stash on the materials tab (anvil icon) and clicks **Guardar Tudo** (Store All). That tab comes with a **paid DLC**: the option starts on, switch it off if you don't own it. With **Materials** in the synthesis, it fuses first and stores what is left.
+Opens the stash on the materials tab (anvil icon) and clicks **Guardar Tudo** (Store All). That tab comes with a **paid DLC**: the option starts on, switch it off if you don't own it. With **Materials** in a bag-only synthesis, it fuses first and stores what is left.
 
 ### Synthesizes in the cube (optional)
 
